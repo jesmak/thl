@@ -1,0 +1,105 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "THL-tautitilastot",
+        "description": "Tartuntatautien viikoittaiset tapausmäärät THL:n avoimesta datasta.",
+        "data": {
+          "language": "Kieli"
+        },
+        "data_description": {
+          "language": "Kieli, jolla tautien ja alueiden nimet sekä tiedot näytetään."
+        }
+      },
+      "disease": {
+        "title": "Ensimmäinen tauti",
+        "description": "Lisää tauteja voi lisätä myöhemmin.",
+        "data": {
+          "disease_id": "Tauti"
+        },
+        "data_description": {
+          "disease_id": "Koko maalle ja jokaiselle hyvinvointialueelle luodaan sensorit, jotka kertovat tapausten määrän ja ilmaantuvuuden 100 000 asukasta kohden."
+        }
+      },
+      "reconfigure": {
+        "title": "THL-tautitilastot",
+        "description": "Tautien ja alueiden nimien kieli. Kaikki seurattava nimetään uudelleen.",
+        "data": {
+          "language": "Kieli"
+        },
+        "data_description": {
+          "language": "Kieli, jolla tautien ja alueiden nimet sekä tiedot näytetään."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "THL-tautitilastot on jo lisätty. Lisää uudet taudit siihen.",
+      "cannot_connect": "THL:ään ei saatu yhteyttä. Yritä hetken kuluttua uudelleen.",
+      "reconfigure_successful": "Kieli tallennettu."
+    }
+  },
+  "config_subentries": {
+    "disease": {
+      "initiate_flow": {
+        "user": "Lisää tauti"
+      },
+      "entry_type": "Tauti",
+      "step": {
+        "user": {
+          "title": "Tauti",
+          "description": "Taudit, joista THL raportoi viikoittain. Jo seurattavat on jätetty pois.",
+          "data": {
+            "disease_id": "Tauti"
+          },
+          "data_description": {
+            "disease_id": "Koko maalle ja jokaiselle hyvinvointialueelle luodaan sensorit, jotka kertovat tapausten määrän ja ilmaantuvuuden 100 000 asukasta kohden."
+          }
+        }
+      },
+      "abort": {
+        "already_configured": "Tämä tauti on jo lisätty.",
+        "all_configured": "Kaikki THL:n raportoimat taudit on jo lisätty.",
+        "cannot_connect": "THL:ään ei saatu yhteyttä. Yritä hetken kuluttua uudelleen."
+      }
+    },
+    "ili": {
+      "initiate_flow": {
+        "user": "Lisää influenssankaltaiset käynnit"
+      },
+      "entry_type": "Influenssankaltaiset käynnit",
+      "step": {
+        "user": {
+          "title": "Influenssankaltaiset käynnit",
+          "description": "Influenssankaltaisen taudin vuoksi tehdyt perusterveydenhuollon käynnit osuutena kaikista käynneistä, koko maassa ja jokaisella hyvinvointialueella. Ne kertovat influenssakauden alkamisesta ennen laboratoriovarmistettuja tapauksia."
+        }
+      },
+      "abort": {
+        "already_configured": "Influenssankaltaisia käyntejä seurataan jo."
+      }
+    }
+  },
+  "selector": {
+    "language": {
+      "options": {
+        "fi": "Suomi",
+        "en": "English"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "incidence": {
+        "name": "Ilmaantuvuus"
+      },
+      "area_cases": {
+        "name": "{area}"
+      },
+      "area_incidence": {
+        "name": "{area} ilmaantuvuus"
+      },
+      "area_share": {
+        "name": "{area}"
+      }
+    }
+  }
+}

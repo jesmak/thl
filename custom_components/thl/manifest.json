@@ -1,0 +1,20 @@
+{
+  "domain": "thl",
+  "name": "THL disease statistics",
+  "after_dependencies": [
+    "recorder"
+  ],
+  "categories": ["health_wellbeing"],
+  "codeowners": [
+    "@jesmak"
+  ],
+  "config_flow": true,
+  "dependencies": ["http", "lovelace"],
+  "documentation": "https://github.com/jesmak/thl",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/jesmak/thl/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "2.3.2"
+}

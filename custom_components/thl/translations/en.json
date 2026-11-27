@@ -1,0 +1,105 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "THL disease statistics",
+        "description": "Weekly case numbers of infectious diseases, from THL's open data.",
+        "data": {
+          "language": "Language"
+        },
+        "data_description": {
+          "language": "The language of the disease and area names, and of the data."
+        }
+      },
+      "disease": {
+        "title": "First disease",
+        "description": "More can be added afterwards.",
+        "data": {
+          "disease_id": "Disease"
+        },
+        "data_description": {
+          "disease_id": "Sensors are created for the whole country and for each wellbeing services county, showing the number of cases and the incidence per 100 000 people."
+        }
+      },
+      "reconfigure": {
+        "title": "THL disease statistics",
+        "description": "The language of the disease and area names. Everything being followed is renamed.",
+        "data": {
+          "language": "Language"
+        },
+        "data_description": {
+          "language": "The language of the disease and area names, and of the data."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "THL disease statistics has already been added. Add further diseases to it.",
+      "cannot_connect": "THL couldn't be reached. Try again in a moment.",
+      "reconfigure_successful": "Language saved."
+    }
+  },
+  "config_subentries": {
+    "disease": {
+      "initiate_flow": {
+        "user": "Add disease"
+      },
+      "entry_type": "Disease",
+      "step": {
+        "user": {
+          "title": "Disease",
+          "description": "The diseases THL reports weekly. The ones already being followed are left out.",
+          "data": {
+            "disease_id": "Disease"
+          },
+          "data_description": {
+            "disease_id": "Sensors are created for the whole country and for each wellbeing services county, showing the number of cases and the incidence per 100 000 people."
+          }
+        }
+      },
+      "abort": {
+        "already_configured": "This disease has already been added.",
+        "all_configured": "Every disease THL reports has already been added.",
+        "cannot_connect": "THL couldn't be reached. Try again in a moment."
+      }
+    },
+    "ili": {
+      "initiate_flow": {
+        "user": "Add flu-like illness visits"
+      },
+      "entry_type": "Flu-like illness visits",
+      "step": {
+        "user": {
+          "title": "Flu-like illness visits",
+          "description": "Visits to primary care for influenza-like illness, as a share of all visits, in the whole country and in each wellbeing services county. They show a flu season starting before the lab-confirmed cases do."
+        }
+      },
+      "abort": {
+        "already_configured": "The flu-like illness visits are already being followed."
+      }
+    }
+  },
+  "selector": {
+    "language": {
+      "options": {
+        "fi": "Suomi",
+        "en": "English"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "incidence": {
+        "name": "Incidence"
+      },
+      "area_cases": {
+        "name": "{area}"
+      },
+      "area_incidence": {
+        "name": "{area} incidence"
+      },
+      "area_share": {
+        "name": "{area}"
+      }
+    }
+  }
+}
