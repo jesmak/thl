@@ -276,31 +276,6 @@ color_by: change
 default_area: pirkanmaan_hyvinvointialue
 ```
 
-### A county's incidence over half a year
-
-[apexcharts-card](https://github.com/RomRider/apexcharts-card) can draw a county's incidence from its statistics:
-
-```yaml
-type: custom:apexcharts-card
-graph_span: 26w
-header:
-  show: true
-  title: Influenssa, Etelä-Karjala
-  show_states: true
-series:
-  - entity: sensor.thl_influenssa_etela_karjala_ilmaantuvuus
-    statistics:
-      type: mean
-      period: day
-    curve: stepline
-  - entity: sensor.thl_influenssa_ilmaantuvuus
-    name: Koko maa
-    statistics:
-      type: mean
-      period: day
-    curve: stepline
-```
-
 ## Upgrading from the separate THL card
 
 The THL card used to be a repository of its own, THL card. It now comes with the integration, and the separate
