@@ -2,1026 +2,355 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import "../src/thl-card";
 import type { ThlCard } from "../src/thl-card";
-import { FALLING_FAST, NO_CASES, NO_DATA, RISING_FAST } from "../src/areas";
-import type { HomeAssistant } from "../src/hass";
-import { browserLanguage, translate } from "../src/localize/localize";
-import type { Area } from "../src/types";
+import type { HassEntity, HomeAssistant } from "../src/hass";
+import type { Area, ThlCardConfig } from "../src/types";
 
-const ENTITY = "sensor.thl_influenssa";
+// Wednesday of week 38, so week 37 is 7.–13.9.
+const NOW = new Date(2026, 8, 16, 12);
+const FLU = "sensor.flu";
+const VISITS = "sensor.visits";
 
-const AREAS: Area[] = [
+const area = (id: string, name: string, cases: number, before: number, incidence: number): Area => ({
+    area_id: id,
+    name,
+    amount_last_week: cases,
+    amount_two_weeks_ago: before,
+    change_in_numbers: cases - before,
+    change_percentage: before ? String(Math.round(((cases - before) / before) * 100)) : 0,
+    incidence_last_week: incidence,
+    entity_id: `${FLU}_${id}`,
+    incidence_entity_id: `${FLU}_${id}_incidence`,
+});
+
+const AREAS = [
+    area("finland", "Kaikki hyvinvointialueet", 170, 200, 3),
+    area("lapin_hyvinvointialue", "Lapin hyvinvointialue", 12, 0, 6.8),
+    area("kainuun_hyvinvointialue", "Kainuun hyvinvointialue", 0, 9, 0),
+    area("helsingin_kaupunki", "Helsingin kaupunki", 41, 30, 6.1),
+];
+
+const VISIT_AREAS: Area[] = [
     {
         area_id: "finland",
         name: "Kaikki hyvinvointialueet",
-        amount_last_week: 17,
-        amount_two_weeks_ago: 20,
-        change_in_numbers: -3,
-        change_percentage: "-15",
-    },
-    {
-        area_id: "lapin_hyvinvointialue",
-        name: "Lapin hyvinvointialue",
-        amount_last_week: 2,
-        amount_two_weeks_ago: 0,
-        change_in_numbers: 2,
-        change_percentage: 0,
-    },
-    {
-        area_id: "ahvenanmaa",
-        name: "Ahvenanmaa",
-        amount_last_week: 0,
-        amount_two_weeks_ago: 0,
-        change_in_numbers: 0,
-        change_percentage: 0,
-    },
-    {
-        area_id: "kainuun_hyvinvointialue",
-        name: "Kainuun hyvinvointialue",
-        amount_last_week: 0,
-        amount_two_weeks_ago: 9,
-        change_in_numbers: -9,
-        change_percentage: "-100",
-    },
-    {
-        area_id: "pirkanmaan_hyvinvointialue",
-        name: "Pirkanmaan hyvinvointialue",
-        amount_last_week: 9,
-        amount_two_weeks_ago: 2,
-        change_in_numbers: 7,
-        change_percentage: "350",
+        share_last_week: 0.012,
+        share_two_weeks_ago: 0.01,
+        visits_last_week: 220,
+        all_visits_last_week: 1_900_000,
+        entity_id: `${VISITS}_finland`,
     },
 ];
 
-function hass(overrides: Partial<{ state: string; values: Area[] }> = {}): HomeAssistant {
+const entity = (id: string, name: string, values: Area[], week = 37): HassEntity => ({
+    entity_id: id,
+    state: "1",
+    attributes: { disease_name: name, last_week: week, values },
+});
+
+/** A row for the week whose figure is from some weeks before week 37. */
+const row = (back: number, mean: number) => ({ start: new Date(2026, 8, 14 - 7 * back).getTime(), mean });
+
+function hass(overrides: Partial<HomeAssistant> = {}): HomeAssistant {
     return {
         locale: { language: "fi" },
-        states: {
-            [ENTITY]: {
-                entity_id: ENTITY,
-                state: overrides.state ?? "17",
-                attributes: {
-                    disease_name: "Influenssa",
-                    last_week: 37,
-                    values: overrides.values ?? AREAS,
-                },
-            },
-        },
+        states: { [FLU]: entity(FLU, "Influenssa", AREAS), [VISITS]: entity(VISITS, "Influenssankaltaiset käynnit", VISIT_AREAS, 36) },
+        callWS: vi.fn(async ({ statistic_ids: ids }: Record<string, unknown>) =>
+            Object.fromEntries((ids as string[]).map((id) => [id, [row(52, 22.5), row(2, 4), row(1, 5)]])),
+        ) as unknown as HomeAssistant["callWS"],
+        ...overrides,
     };
 }
 
-async function card(state: HomeAssistant, config: Record<string, unknown> = { entity: ENTITY }, layout?: string): Promise<ThlCard> {
+async function card(config: Partial<ThlCardConfig> = {}, state = hass()): Promise<ThlCard> {
     const element = document.createElement("thl-card") as ThlCard;
-    element.setConfig({ type: "custom:thl-card", ...config } as never);
+    element.setConfig({ type: "custom:thl-card", entity: FLU, ...config });
     element.hass = state;
-    element.layout = layout;
     document.body.append(element);
-    await element.updateComplete;
+    await settle(element);
     return element;
 }
 
-function shadow(element: ThlCard): ShadowRoot {
-    const root = element.shadowRoot;
-    if (!root) {
-        throw new Error("the card rendered nothing");
+/** Until the trends fetched are drawn. */
+async function settle(element: ThlCard): Promise<void> {
+    for (let turn = 0; turn < 5; turn += 1) {
+        await element.updateComplete;
+        await Promise.resolve();
     }
-    return root;
 }
 
+const find = (element: ThlCard, selector: string) => element.shadowRoot?.querySelector<HTMLElement>(selector) ?? undefined;
+const all = (element: ThlCard, selector: string) => [...(element.shadowRoot?.querySelectorAll<HTMLElement>(selector) ?? [])];
+const textOf = (node: Element | undefined) => node?.textContent?.replace(/\s+/g, " ").trim();
+const tiles = (element: ThlCard) => all(element, ".tile").map(textOf);
+const county = (element: ThlCard, id: string) => find(element, `.map [data-area="${id}"]`);
+
 beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
     document.body.innerHTML = "";
 });
 
-describe("the map", () => {
-    it("draws every county and both outlines", async () => {
-        const root = shadow(await card(hass()));
-        expect(root.querySelectorAll(".map svg path")).toHaveLength(25);
-        expect(root.querySelector("#lapin_hyvinvointialue")).not.toBeNull();
-        expect(root.querySelector("#ahvenanmaa")).not.toBeNull();
-    });
-
-    it("writes each county’s cases on the map", async () => {
-        const root = shadow(await card(hass()));
-        const labels = [...root.querySelectorAll(".amount")].map((span) => span.textContent?.trim());
-        expect(labels).toHaveLength(23);
-        expect(labels).toContain("2");
-        // Counties the sensor carries no numbers for are left blank, not "undefined".
-        expect(labels.filter((text) => text === "")).not.toHaveLength(0);
-        expect(labels.some((text) => text?.includes("undefined"))).toBe(false);
-    });
-
-    it("colours counties by how their numbers changed", async () => {
-        const root = shadow(await card(hass(), { entity: ENTITY, color_by: "change" }));
-        const fill = (id: string) => root.querySelector(`#${id}`)?.getAttribute("style");
-        expect(fill("kainuun_hyvinvointialue")).toContain(FALLING_FAST);
-        expect(fill("pirkanmaan_hyvinvointialue")).toContain(RISING_FAST);
-        expect(fill("ahvenanmaa")).toContain(NO_CASES);
-        // A county the sensor doesn't carry at all.
-        expect(fill("satakunnan_hyvinvointialue")).toContain(NO_DATA);
-    });
-
-    it("writes a dash for the change of a county that had no cases the week before", async () => {
-        const element = await card(hass());
-        (shadow(element).querySelector("#lapin_hyvinvointialue") as SVGElement).dispatchEvent(new Event("click"));
-        await element.updateComplete;
-        expect(shadow(element).querySelector(".stats-container")?.textContent?.replace(/\s+/g, " ")).toContain("Muutos: – (2)");
-    });
-
-    it("lets a county be chosen from the keyboard, and says which one is chosen", async () => {
-        const element = await card(hass());
-        const lapland = shadow(element).querySelector("#lapin_hyvinvointialue") as SVGElement;
-        expect(lapland.getAttribute("tabindex")).toBe("0");
-        expect(lapland.getAttribute("aria-label")).toBe("Lapin hyvinvointialue");
-        expect(lapland.getAttribute("aria-pressed")).toBe("false");
-
-        lapland.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-        await element.updateComplete;
-        expect(lapland.getAttribute("aria-pressed")).toBe("true");
-        expect(shadow(element).querySelector(".stats-title")?.textContent).toBe("Lapin hyvinvointialue");
-
-        lapland.dispatchEvent(new KeyboardEvent("keydown", { key: " " }));
-        await element.updateComplete;
-        expect(lapland.getAttribute("aria-pressed")).toBe("false");
-    });
-
-    it("keeps the transform of the shapes that have one", async () => {
-        const root = shadow(await card(hass()));
-        expect(root.querySelector("#lapin_hyvinvointialue")?.getAttribute("transform")).toBeNull();
-        expect(root.querySelector("#ahvenanmaa")?.getAttribute("transform")).toBe("translate(-528.85372,-914.75602)");
-    });
+afterEach(() => {
+    vi.useRealTimers();
 });
 
-describe("the size of the card", () => {
-    it("lets the map scale with the card instead of fixing it in pixels", async () => {
-        const root = shadow(await card(hass()));
-        const svg = root.querySelector(".map svg") as SVGElement;
-        expect(svg.getAttribute("width")).toBeNull();
-        expect(svg.getAttribute("height")).toBeNull();
-        expect(svg.getAttribute("viewBox")).toBe("0 0 1667.6923 2897.9419");
-        expect((root.querySelector(".map") as HTMLElement).getAttribute("style")).toContain("aspect-ratio: 235 / 409");
-    });
-
-    it("places the numbers in proportion, so they scale with the map", async () => {
-        const root = shadow(await card(hass()));
-        const styles = [...root.querySelectorAll(".amount")].map((span) => span.getAttribute("style") ?? "");
-        expect(styles.every((style) => style.includes("%"))).toBe(true);
-        expect(styles.some((style) => style.includes("px"))).toBe(false);
-        // Lapland's number is at its visual centre, well inside it.
-        expect(styles.find((style) => style.startsWith("left: 6"))).toMatch(/^left: \d+\.\d{3}%; top: \d+\.\d{3}%;$/);
-    });
-
-    it("fixes the map at the width the configuration asks for", async () => {
-        const root = shadow(await card(hass(), { entity: ENTITY, map_width: 320 }));
-        const style = (root.querySelector(".map") as HTMLElement).getAttribute("style") ?? "";
-        expect(style).toContain("width: 320px");
-        expect(style).toContain("max-width: 100%");
-    });
-});
-
-describe("the shape of the card", () => {
-    it("is never squeezed below 9 columns", () => {
+describe("the configuration", () => {
+    it("is refused with what is wrong in it", () => {
         const element = document.createElement("thl-card") as ThlCard;
-        expect(element.getGridOptions()).toMatchObject({ columns: 12, rows: "auto", min_columns: 9 });
+        const set = (config: object) => () => element.setConfig({ type: "custom:thl-card", entity: FLU, ...config });
+        expect(set({ entity: [] })).toThrow();
+        expect(set({ map_width: 300 })).toThrow(/map_width/);
+        expect(set({ layout: "line" })).toThrow(/layout/);
+        expect(set({ color_by: "cases" })).toThrow(/color_by/);
+        expect(set({ map_rows: 3 })).toThrow(/map_rows/);
     });
 
-    it("groups the figures, so they can sit in a row or a column", async () => {
-        const root = shadow(await card(hass()));
-        expect(root.querySelector(".figures")).not.toBeNull();
-        expect(root.querySelectorAll(".figures .stats-container")).toHaveLength(1);
-    });
-
-    it("names the disease above the map, with the figures after it", async () => {
-        const root = shadow(await card(hass()));
-        const children = [...(root.querySelector(".card")?.children ?? [])].map((child) => child.className);
-        expect(children).toEqual(["disease", "content"]);
-        const content = [...(root.querySelector(".content")?.children ?? [])].map((child) => child.className);
-        expect(content).toEqual(["body", "key"]);
-        const body = [...(root.querySelector(".body")?.children ?? [])].map((child) => child.className);
-        expect(body).toEqual(["map-room", "side"]);
-        expect(root.querySelector(".map-room > .map")).not.toBeNull();
-    });
-
-    it("keeps the disease name with its drawing", async () => {
-        const root = shadow(await card(hass()));
-        const disease = root.querySelector(".disease");
-        expect(disease?.querySelector(".disease-logo")).not.toBeNull();
-        expect(disease?.querySelector(".disease-name")?.textContent?.trim()).toBe("Influenssa");
+    it("decides the card's rows alone", async () => {
+        expect((await card()).getGridOptions()).toEqual({ columns: 12, min_columns: 9, rows: 9, min_rows: 9, max_rows: 9 });
     });
 });
 
-describe("the drawings", () => {
-    it("draws the virus in the theme's colours, so it shows on a dark card too", async () => {
-        const root = shadow(await card(hass()));
-        const drawing = root.querySelector(".disease-logo")?.outerHTML ?? "";
-        expect(drawing).toContain("currentColor");
-        expect(drawing).not.toMatch(/#000000|#FFFFFF/i);
-    });
-});
-
-describe("the figures beside the map", () => {
-    it("start with the whole country", async () => {
-        const root = shadow(await card(hass()));
-        const [whole] = root.querySelectorAll(".stats-container");
-        expect(whole.querySelector(".stats-title")?.textContent).toContain("Koko maa");
-        expect(whole.textContent).toContain("Viime viikko: 17");
-        expect(whole.textContent).toContain("Toissa viikko: 20");
-        expect(whole.textContent).toContain("Muutos: −15 % (−3)");
+describe("the full layout", () => {
+    it("says the disease, the area and the week with its dates", async () => {
+        const element = await card();
+        expect(textOf(find(element, ".look-title"))).toBe("Influenssa");
+        expect(textOf(find(element, ".heading > .look-sub"))).toBe("Koko maa · Viikko 37, 7.–13.9.");
     });
 
-    it("name the disease", async () => {
-        const root = shadow(await card(hass()));
-        expect(root.textContent).toContain("Influenssa");
+    it("has a county's name in short, and whole in a tooltip", async () => {
+        const under = find(await card({ default_area: "lapin_hyvinvointialue" }), ".heading > .look-sub");
+        expect(textOf(under)).toBe("Lapin HA · Viikko 37, 7.–13.9.");
+        expect(under?.title).toBe("Lapin hyvinvointialue · Viikko 37, 7.–13.9.");
     });
 
-    it("show the chosen county instead of the whole country", async () => {
-        const element = await card(hass());
-        const root = shadow(element);
-        expect(root.querySelectorAll(".stats-container")).toHaveLength(1);
-        expect(root.querySelector(".stats-title")?.textContent).toContain("Koko maa");
-
-        (root.querySelector("#kainuun_hyvinvointialue") as SVGElement).dispatchEvent(new Event("click"));
-        await element.updateComplete;
-
-        expect(root.querySelectorAll(".stats-container")).toHaveLength(1);
-        expect(root.querySelector(".stats-title")?.textContent).toContain("Kainuun hyvinvointialue");
-        expect(root.querySelector(".stats-container")?.textContent).toContain("Viime viikko: 0");
+    it("has the area and the week in the place of a title of only spaces", async () => {
+        const element = await card({ title: " " });
+        expect(textOf(find(element, ".look-header"))).toBe("Koko maa · Viikko 37, 7.–13.9.");
+        expect(find(element, ".heading > .look-sub")).toBeUndefined();
     });
 
-    it("start with the default county when one is set", async () => {
-        const element = await card(hass(), { entity: ENTITY, default_area: "kainuun_hyvinvointialue" });
-        const root = shadow(element);
-        expect(root.querySelector(".stats-title")?.textContent).toContain("Kainuun hyvinvointialue");
-        expect(root.querySelector("#kainuun_hyvinvointialue")?.classList.contains("selected")).toBe(true);
-
-        (root.querySelector("#kainuun_hyvinvointialue") as SVGElement).dispatchEvent(new Event("click"));
-        await element.updateComplete;
-        expect(root.querySelector(".stats-title")?.textContent).toContain("Koko maa");
+    it("has the incidence, the cases and the same week a year ago", async () => {
+        expect(tiles(await card())).toEqual(["Ilmaantuvuus 3 / 100 000", "Tapaukset 170 −15 %", "Vuosi sitten 22,5 / 100 000"]);
     });
 
-    it("go back to the whole country when the same county is clicked again", async () => {
-        const element = await card(hass());
-        const root = shadow(element);
-        const county = root.querySelector("#kainuun_hyvinvointialue") as SVGElement;
-
-        county.dispatchEvent(new Event("click"));
-        await element.updateComplete;
-        county.dispatchEvent(new Event("click"));
-        await element.updateComplete;
-
-        expect(root.querySelectorAll(".stats-container")).toHaveLength(1);
-        expect(root.querySelector(".stats-title")?.textContent).toContain("Koko maa");
+    it("has the share and the visits of the flu-like illness visits", async () => {
+        const [share, visits] = tiles(await card({ entity: VISITS }));
+        expect(share).toBe("Osuus 0,012 % käynneistä");
+        expect(visits).toBe("Käynnit 220 +20 %");
     });
 
-    it("leave out the change when THL has not published the week before", async () => {
-        const values: Area[] = [{ area_id: "finland", name: "Kaikki hyvinvointialueet", amount_last_week: 17 }];
-        const root = shadow(await card(hass({ values })));
-        const [whole] = root.querySelectorAll(".stats-container");
-        expect(whole.textContent).toContain("Viime viikko: 17");
-        expect(whole.textContent).not.toContain("Toissa viikko");
-        expect(whole.textContent).not.toContain("undefined");
-    });
-});
-
-describe("when there is nothing to show", () => {
-    it("says so when the entity does not exist", async () => {
-        const root = shadow(await card({ states: {}, locale: { language: "fi" } }));
-        expect(root.textContent).toContain(ENTITY);
-        expect(root.querySelector("svg")).toBeNull();
+    it("keeps the year ago's place with a dash while there is none", async () => {
+        const element = await card({}, hass({ callWS: undefined }));
+        expect(tiles(element)[2]).toBe("Vuosi sitten – / 100 000");
+        expect(find(element, ".plot")).toBeDefined();
     });
 
-    it("says so when the sensor is unavailable", async () => {
-        const root = shadow(await card(hass({ state: "unavailable" })));
-        expect(root.querySelector(".message")?.textContent?.trim()).toBe("Tautien lukumäärät eivät ole saatavilla.");
+    it("colours each county by its step", async () => {
+        const element = await card();
+        expect(county(element, "lapin_hyvinvointialue")?.classList).toContain("high2");
+        expect(county(element, "kainuun_hyvinvointialue")?.classList).toContain("none");
+        expect(county(element, "ahvenanmaa")?.classList).toContain("unknown");
+        const changed = await card({ color_by: "change" });
+        expect(county(changed, "kainuun_hyvinvointialue")?.classList).toContain("low2");
     });
 
-    it("refuses a configuration without an entity", () => {
-        const element = document.createElement("thl-card") as ThlCard;
-        expect(() => element.setConfig({ type: "custom:thl-card" } as never)).toThrow();
-    });
-});
-
-describe("the height", () => {
-    it("refuses a height that isn't a positive number of pixels, and an unknown height mode, with an error about the height", () => {
-        const element = document.createElement("thl-card") as ThlCard;
-        const config = (extra: Record<string, unknown>) => ({ type: "custom:thl-card", entity: ENTITY, ...extra }) as never;
-        const error = translate(browserLanguage(), "invalid_height");
-        expect(error).toMatch(/^Invalid height\./);
-        for (const value of ["300px", 0, -10]) {
-            expect(() => element.setConfig(config({ max_height: value }))).toThrow(error);
-            expect(() => element.setConfig(config({ height: value }))).toThrow(error);
-        }
-        expect(() => element.setConfig(config({ height_mode: "tall" }))).toThrow(error);
-        // Left empty in YAML, each is unset.
-        expect(() => element.setConfig(config({ height_mode: null, height: null, max_height: null }))).not.toThrow();
+    it("has the limits of the colours as the figures they are", async () => {
+        const key = (await card()).shadowRoot?.querySelectorAll(".key > div");
+        expect([...(key ?? [])].map(textOf)).toEqual(["> 6", "3,8–6", "2,4–3,8", "1,5–2,4", "< 1,5", "ei tapauksia / 100 000"]);
+        const visits = all(await card({ entity: VISITS }), ".key > div").map(textOf);
+        expect(visits.at(0)).toBe("> 0,024 %");
+        expect(visits.at(-1)).toBe("ei käyntejä");
     });
 
-    it.each([
-        ["its content", undefined, {}, ""],
-        ["a fixed height", undefined, { height_mode: "fixed", height: 600, max_height: 700 }, "height: 600px"],
-        ["a maximum height", undefined, { max_height: 700 }, "max-height: 700px"],
-        ["grid rows in a sections view, over its mode", "grid", { height: 600, grid_options: { rows: 6 } }, "height: 100%"],
-        [
-            "its mode rounded down to the rows when the grid rows are automatic",
-            "grid",
-            { max_height: 700, grid_options: { rows: "auto" } },
-            "max-height: 696px",
-        ],
-        ["its minimum, for a fixed height below it", undefined, { height: 100 }, "height: 520px"],
-    ])("sizes itself by %s", async (_name, layout, extra, style) => {
-        const element = await card(hass(), { entity: ENTITY, ...extra }, layout);
-        const drawn = shadow(element).querySelector("ha-card")!;
-        expect(drawn.getAttribute("style") ?? "").toBe(style);
-        // Held to a height, the map shrinks to fit between the disease and the key.
-        expect(drawn.classList.contains("held")).toBe(style !== "");
-    });
-
-    // The narrowest each column count can be, 214 px at 9 and 288 px at 12, puts the figures under the map, so they count
-    // at every column count alike.
-    it.each([
-        ["the default", {}, 9],
-        ["a full section by name", { grid_options: { columns: "full" } }, 9],
-        ["9 columns", { grid_options: { columns: 9 } }, 9],
-        ["the older option's full section", { layout_options: { grid_columns: 4 } }, 9],
-        ["several sensors, on one line of buttons however many", { entity: [ENTITY, "sensor.thl_other", "sensor.thl_third"] }, 9],
-        ["no key", { show_key: false }, 8],
-        ["no trend", { show_trend: false }, 8],
-        ["neither the key nor the trend", { show_key: false, show_trend: false }, 7],
-        ["no inset", { show_inset: false }, 9],
-        ["a map narrower than 200 px is high", { map_width: 40, show_key: false, show_trend: false }, 5],
-        ["a narrow map", { map_width: 100 }, 8],
-        ["a narrow map and several sensors", { map_width: 100, entity: [ENTITY, "sensor.thl_other"] }, 9],
-    ])("keeps to its minimum height in a sections view with %s", (_name, extra, rows) => {
-        const element = document.createElement("thl-card") as ThlCard;
-        element.setConfig({ type: "custom:thl-card", entity: ENTITY, ...extra } as never);
-        expect(element.getGridOptions().min_rows).toBe(rows);
-    });
-
-    // Nothing scrolls: the map shrinks instead, so the disease, the key and the trend are never scrolled away.
-    it("held, puts the map in a room of its own whose width the styles give", async () => {
-        const root = shadow(await card(hass(), { entity: ENTITY, height: 320, map_width: 260 }));
-        const haCard = root.querySelector("ha-card")!;
-        expect(haCard.classList.contains("held")).toBe(true);
-        const room = root.querySelector<HTMLElement>(".body > .map-room")!;
-        expect(room.classList.contains("sized")).toBe(true);
-        expect(room.getAttribute("style")).toBe("--map-width: 260px");
-        // Its width comes from the styles, which shrink it with the room, not from the configuration.
-        expect(room.querySelector(".map")!.getAttribute("style")).not.toContain("width: 260px");
-    });
-
-    it.each([
-        ["its content", {}, 8],
-        ["a fixed height, raised to its minimum", { height: 200 }, 10],
-        ["a fixed height above its minimum", { height: 600 }, 12],
-        ["a maximum height above its content", { max_height: 1000 }, 8],
-        ["a maximum height, raised to its minimum", { max_height: 300 }, 8],
-    ])("sizes itself in a masonry view by %s", (_name, extra, size) => {
-        const element = document.createElement("thl-card") as ThlCard;
-        element.setConfig({ type: "custom:thl-card", entity: ENTITY, ...extra } as never);
-        expect(element.getCardSize()).toBe(size);
-    });
-
-    it.each([
-        ["does not exist", { states: {}, locale: { language: "fi" } }],
-        ["is unavailable", hass({ state: "unavailable" })],
-    ])("holds the message to the height too when the sensor %s", async (_name, state) => {
-        const drawn = shadow(await card(state as HomeAssistant, { entity: ENTITY, height: 600 })).querySelector("ha-card")!;
-        expect(drawn.querySelector(".message")).not.toBeNull();
-        expect(drawn.getAttribute("style")).toBe("height: 600px");
-    });
-});
-
-describe("by level and with a trend", () => {
-    const LEVELS: Area[] = [
-        {
-            area_id: "finland",
-            name: "Kaikki hyvinvointialueet",
-            amount_last_week: 17,
-            incidence_last_week: 0.3,
-            entity_id: ENTITY,
-            incidence_entity_id: "sensor.thl_influenssa_ilmaantuvuus",
-        },
-        {
-            area_id: "lapin_hyvinvointialue",
-            name: "Lapin hyvinvointialue",
-            amount_last_week: 2,
-            incidence_last_week: 1.1,
-            entity_id: "sensor.thl_influenssa_lappi",
-            incidence_entity_id: "sensor.thl_influenssa_lappi_ilmaantuvuus",
-        },
-        { area_id: "ahvenanmaa", name: "Ahvenanmaa", amount_last_week: 0, incidence_last_week: 0 },
-    ];
-
-    // Wednesday of week 38, 2026. The statistics have weeks 35 to 37 finished, with the figures of weeks 34 to 36, and a
-    // row of the week still running, which the trend leaves out.
-    beforeEach(() => {
-        vi.useFakeTimers({ toFake: ["Date"] });
-        vi.setSystemTime(new Date(2026, 8, 16, 12));
-    });
-
-    afterEach(() => {
-        vi.useRealTimers();
-    });
-
-    /** The trend's calls, without the year ago's, which ask for an end too. */
-    const trendCalls = (callWS: ReturnType<typeof vi.fn>) => callWS.mock.calls.filter(([message]) => !message.end_time);
-
-    function withTrend(values: Area[] = LEVELS) {
-        const callWS = vi.fn().mockImplementation(async (message: { statistic_ids: string[] }) => ({
-            [message.statistic_ids[0]]: [0, 1, 2, 9].map((mean, index) => ({ start: new Date(2026, 7, 25 + 7 * index).getTime(), mean })),
-        }));
-        return { state: { ...hass({ values }), callWS } as HomeAssistant, callWS };
-    }
-
-    async function settled(element: ThlCard): Promise<void> {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        await element.updateComplete;
-    }
-
-    it("colours a county by how it compares with the whole country", async () => {
-        const root = shadow(await card(hass({ values: LEVELS })));
-        const fill = (id: string) => root.querySelector(`#${id}`)?.getAttribute("style");
-        expect(fill("lapin_hyvinvointialue")).toContain(RISING_FAST);
-        expect(fill("ahvenanmaa")).toContain(NO_CASES);
-    });
-
-    it("shows the incidence with the cases", async () => {
-        const root = shadow(await card(hass({ values: LEVELS })));
-        expect(root.querySelector(".stats-container")?.textContent).toContain("Ilmaantuvuus: 0,3 / 100\u00a0000");
-    });
-
-    // Home Assistant's number format setting wins over the language, as its own frontend reads it, for every number the
-    // card writes: the figures, the change and both legends. Hindi groups unlike every locale a setting maps to, and
-    // unlike the test runners' own, so each row can fail on its own. Persian has digits of its own. The space before a
-    // percent sign is the language's, as the frontend's blankBeforePercent has it: Finnish has one, Hindi and Persian don't.
-    describe("the number format setting", () => {
-        // The minus sign and the bidirectional marks are the locale's own business, not the setting's.
-        const plain = (text: string) =>
-            text
-                .replace(/[\s\u00a0\u202f]+/g, " ")
-                .replace(/\u2019/g, "'")
-                .replace(/\u2212/g, "-")
-                .replace(/[\u200e\u200f\u061c]/g, "")
-                .trim();
-        const system = (value: number, digits: number) => new Intl.NumberFormat(undefined, { maximumFractionDigits: digits }).format(value);
-        const DOTS = { level: "0 < 0.5 < 0.8 ≈ 1 > 1.25 > 2", change_key: "0 -40% -10% ±10% +10% +40%" };
-        const COMMAS = { level: "0 < 0,5 < 0,8 ≈ 1 > 1,25 > 2", change_key: DOTS.change_key };
-        const SPACED = "0 -40 % -10 % ±10 % +10 % +40 %";
-        it.each([
-            {
-                language: "hi",
-                number_format: "language",
-                incidence: "12,34,567.5 / 1,00,000",
-                change: "-12,34,567%",
-                cases: "12,34,567",
-                ...DOTS,
-            },
-            {
-                language: "hi",
-                number_format: "comma_decimal",
-                incidence: "1,234,567.5 / 100,000",
-                change: "-1,234,567%",
-                cases: "1,234,567",
-                ...DOTS,
-            },
-            {
-                language: "hi",
-                number_format: "decimal_comma",
-                incidence: "1.234.567,5 / 100.000",
-                change: "-1.234.567%",
-                cases: "1.234.567",
-                ...COMMAS,
-            },
-            {
-                language: "hi",
-                number_format: "space_comma",
-                incidence: "1 234 567,5 / 100 000",
-                change: "-1 234 567%",
-                cases: "1 234 567",
-                ...COMMAS,
-            },
-            {
-                language: "hi",
-                number_format: "quote_decimal",
-                incidence: "1'234'567.5 / 100'000",
-                change: "-1'234'567%",
-                cases: "1'234'567",
-                ...DOTS,
-            },
-            { language: "hi", number_format: "none", incidence: "1234567.5 / 100000", change: "-1234567%", cases: "1234567", ...DOTS },
-            // None is en-US without grouping, not the language without it, so a Finnish interface gets a decimal point.
-            {
-                language: "fi",
-                number_format: "none",
-                incidence: "1234567.5 / 100000",
-                change: "-1234567 %",
-                cases: "1234567",
-                ...DOTS,
-                change_key: SPACED,
-            },
-            {
-                language: "fi",
-                number_format: "language",
-                incidence: "1 234 567,5 / 100 000",
-                change: "-1 234 567 %",
-                cases: "1 234 567",
-                ...COMMAS,
-                change_key: SPACED,
-            },
-            // Persian digits go when the setting names a locale, and Finnish unset is the UI language.
-            {
-                language: "fa",
-                number_format: "comma_decimal",
-                incidence: "1,234,567.5 / 100,000",
-                change: "-1,234,567%",
-                cases: "1,234,567",
-                ...DOTS,
-            },
-            {
-                language: "fi",
-                number_format: undefined,
-                incidence: "1 234 567,5 / 100 000",
-                change: "-1 234 567 %",
-                cases: "1 234 567",
-                ...COMMAS,
-                change_key: SPACED,
-            },
-            {
-                language: "fa",
-                number_format: "language",
-                incidence: "۱٬۲۳۴٬۵۶۷٫۵ / ۱۰۰٬۰۰۰",
-                change: "-۱٬۲۳۴٬۵۶۷%",
-                cases: "۱٬۲۳۴٬۵۶۷",
-                level: "۰ < ۰٫۵ < ۰٫۸ ≈ ۱ > ۱٫۲۵ > ۲",
-                change_key: "۰ -۴۰% -۱۰% ±۱۰% +۱۰% +۴۰%",
-            },
-            {
-                language: "hi",
-                number_format: "system",
-                incidence: `${system(1234567.5, 1)} / ${system(100000, 0)}`,
-                change: `${system(-1234567, 0)}%`,
-                cases: system(1234567, 0),
-                level: [
-                    system(0, 2),
-                    `< ${system(0.5, 2)}`,
-                    `< ${system(0.8, 2)}`,
-                    `≈ ${system(1, 0)}`,
-                    `> ${system(1.25, 2)}`,
-                    `> ${system(2, 0)}`,
-                ].join(" "),
-                change_key: `${system(0, 0)} -${system(40, 0)}% -${system(10, 0)}% ±${system(10, 0)}% +${system(10, 0)}% +${system(40, 0)}%`,
-            },
-        ])(
-            "writes every number in the format $number_format in the language $language",
-            async ({ language, number_format, incidence, change, cases, level, change_key }) => {
-                const values = [
-                    {
-                        ...LEVELS[0],
-                        amount_last_week: 1234567,
-                        incidence_last_week: 1234567.5,
-                        change_percentage: "-1234567",
-                        change_in_numbers: -1234567,
-                    },
-                    { ...LEVELS[1], amount_last_week: 1234567 },
-                ];
-                const state = { ...hass({ values }), locale: { language, number_format } };
-                const bounds = (root: ShadowRoot) =>
-                    plain([...root.querySelectorAll(".key .bounds span")].map((span) => span.textContent).join(" "));
-                const byLevel = shadow(await card(state));
-                const figures = plain(byLevel.querySelector(".stats-container")?.textContent ?? "");
-                // Last week's cases are the only figure followed by a space: the incidence goes on with its decimals.
-                expect(figures).toContain(`: ${plain(cases)} `);
-                expect(figures).toContain(plain(incidence));
-                expect(figures).toContain(`: ${plain(change)} (-${plain(cases)})`);
-                expect([...byLevel.querySelectorAll(".amount")].map((label) => plain(label.textContent ?? ""))).toContain(plain(cases));
-                expect(bounds(byLevel)).toBe(plain(level));
-                document.body.innerHTML = "";
-                const byChange = shadow(await card(state, { entity: ENTITY, color_by: "change" }));
-                expect(bounds(byChange)).toBe(plain(change_key));
-            },
-        );
-
-        // The trend's week numbers and its count of weeks are numbers too.
-        it.each([
-            { language: "fi", number_format: undefined, caption: "4 viikkoa", bubble: "Vk 35: 1" },
-            { language: "fa", number_format: "language", caption: "۴ weeks", bubble: "Wk ۳۵: ۱" },
-            { language: "fa", number_format: "comma_decimal", caption: "4 weeks", bubble: "Wk 35: 1" },
-        ])(
-            "writes the trend's weeks in the format $number_format in the language $language",
-            async ({ language, number_format, caption, bubble }) => {
-                const { state } = withTrend();
-                const element = await card({ ...state, locale: { language, number_format } });
-                await settled(element);
-                const root = shadow(element);
-                expect(plain(root.querySelector(".trend-caption")?.textContent ?? "")).toContain(caption);
-                const plot = root.querySelector(".trend-plot") as HTMLElement;
-                plot.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 40 }) as DOMRect;
-                plot.dispatchEvent(new PointerEvent("pointermove", { clientX: 49 }));
-                await element.updateComplete;
-                expect(plain(root.querySelector(".trend-bubble")?.textContent ?? "")).toBe(bubble);
-            },
-        );
-
-        // The system row's text can't fail on a runner whose own locale is the one a mistake would pick, so the locale is
-        // checked too: the system setting leaves it to the browser.
-        it("leaves the locale to the browser with the system setting", async () => {
-            const formats = vi.spyOn(Intl, "NumberFormat");
-            await card({ ...hass({ values: LEVELS }), locale: { language: "hi", number_format: "system" } });
-            expect(formats).toHaveBeenCalled();
-            expect(formats.mock.calls.map(([locales]) => locales)).toEqual(formats.mock.calls.map(() => undefined));
-            formats.mockRestore();
-        });
-    });
-
-    it("follows a change of language without waiting for the sensor", async () => {
-        const state = hass({ values: LEVELS });
-        const element = await card(state);
-        element.hass = { ...state, locale: { language: "en" } };
-        await element.updateComplete;
-        expect(shadow(element).querySelector(".stats-container")?.textContent).toContain("Incidence: 0.3 / 100,000");
-    });
-
-    it("draws the trend of the whole country’s incidence, then of the chosen county", async () => {
-        const { state, callWS } = withTrend();
-        const element = await card(state);
-        await settled(element);
-        const root = shadow(element);
-
-        expect(callWS.mock.calls[0][0].statistic_ids).toEqual(["sensor.thl_influenssa_ilmaantuvuus"]);
-        expect(root.querySelector(".trend polyline.trend-line")).not.toBeNull();
-        // Three finished weeks, and the figure of week 37 the sensor shows now.
-        expect(root.querySelector(".trend-caption")?.textContent).toContain("4 viikkoa");
-
-        (root.querySelector("#lapin_hyvinvointialue") as SVGElement).dispatchEvent(new Event("click"));
-        await settled(element);
-        expect(trendCalls(callWS).at(-1)?.[0].statistic_ids).toEqual(["sensor.thl_influenssa_lappi_ilmaantuvuus"]);
-    });
-
-    it("covers six months, and names the week and figure the pointer is at", async () => {
-        const { state, callWS } = withTrend();
-        const element = await card(state);
-        await settled(element);
-        const root = shadow(element);
-        const start = new Date(callWS.mock.calls[0][0].start_time).getTime();
-        expect(Math.round((Date.now() - start) / (7 * 24 * 60 * 60 * 1000))).toBeGreaterThanOrEqual(26);
-
-        const plot = root.querySelector(".trend-plot") as HTMLElement;
-        plot.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 40 }) as DOMRect;
-        plot.dispatchEvent(new PointerEvent("pointermove", { clientX: 49 }));
-        await element.updateComplete;
-        expect(root.querySelector(".trend-bubble")?.textContent?.replace(/\s+/g, " ").trim()).toBe("Vk 35: 1");
-
-        plot.dispatchEvent(new PointerEvent("pointerleave"));
-        await element.updateComplete;
-        expect(root.querySelector(".trend-bubble")).toBeNull();
-    });
-
-    it("names the newest point by the week the sensor shows", async () => {
-        const { state } = withTrend();
-        const element = await card(state);
-        await settled(element);
-        const plot = shadow(element).querySelector(".trend-plot") as HTMLElement;
-        plot.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 40 }) as DOMRect;
-        plot.dispatchEvent(new PointerEvent("pointermove", { clientX: 100 }));
-        await element.updateComplete;
-        expect(shadow(element).querySelector(".trend-bubble")?.textContent).toContain("Vk 37: 0,3");
-    });
-
-    it("shows a tapped week until the next touch, and steps along the trend with the arrow keys", async () => {
-        const { state } = withTrend();
-        const element = await card(state);
-        await settled(element);
-        const root = shadow(element);
-        const plot = root.querySelector(".trend-plot") as HTMLElement;
-        plot.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 40 }) as DOMRect;
-        const bubble = () => root.querySelector(".trend-bubble")?.textContent?.replace(/\s+/g, " ").trim();
-
-        plot.dispatchEvent(new PointerEvent("pointerdown", { clientX: 0, pointerType: "touch" }));
-        plot.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "touch" }));
-        await element.updateComplete;
-        expect(bubble()).toBe("Vk 34: 0");
-
-        plot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
-        await element.updateComplete;
-        expect(bubble()).toBe("Vk 35: 1");
-        plot.dispatchEvent(new KeyboardEvent("keydown", { key: "End" }));
-        await element.updateComplete;
-        expect(bubble()).toBe("Vk 37: 0,3");
-    });
-
-    it("tries again later when the statistics couldn't be fetched", async () => {
-        const { state, callWS } = withTrend();
-        callWS.mockRejectedValueOnce(new Error("Connection lost"));
-        vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-        vi.setSystemTime(new Date(2026, 8, 16, 12));
-        const element = await card(state);
-        await vi.advanceTimersByTimeAsync(0);
-        expect(shadow(element).querySelector(".trend")).toBeNull();
-
-        await vi.advanceTimersByTimeAsync(60 * 1000);
-        await element.updateComplete;
-        expect(trendCalls(callWS)).toHaveLength(2);
-        expect(shadow(element).querySelector(".trend")).not.toBeNull();
-    });
-
-    it("draws the cases when colouring by change", async () => {
-        const { state, callWS } = withTrend();
-        await settled(await card(state, { entity: ENTITY, color_by: "change" }));
-        expect(callWS.mock.calls[0][0].statistic_ids).toEqual([ENTITY]);
-    });
-
-    it("draws the newest figure again when THL corrects it during the week", async () => {
-        const { state, callWS } = withTrend();
-        const element = await card(state);
-        await settled(element);
-        const corrected = LEVELS.map((area) => (area.area_id === "finland" ? { ...area, incidence_last_week: 0.4 } : area));
-        element.hass = {
-            ...state,
-            states: { [ENTITY]: { ...state.states[ENTITY]!, attributes: { ...state.states[ENTITY]!.attributes, values: corrected } } },
+    it("shows a county's figures once it is pressed, and the whole country's on a second press", async () => {
+        const element = await card();
+        const lapland = county(element, "lapin_hyvinvointialue");
+        const press = async (target: Element | undefined, event: Event) => {
+            target?.dispatchEvent(event);
+            await settle(element);
+            return tiles(element)[1];
         };
-        await settled(element);
-        expect(trendCalls(callWS)).toHaveLength(2);
-        expect(shadow(element).querySelector(".trend-caption")?.textContent).toContain("4 viikkoa");
+        // Nothing to compare the week with, as there were no cases before it.
+        expect(await press(lapland, new Event("click"))).toBe("Tapaukset 12 –");
+        expect(find(element, ".outline.chosen")).toBeDefined();
+        expect(await press(lapland, new KeyboardEvent("keydown", { key: "Enter" }))).toBe("Tapaukset 170 −15 %");
     });
 
-    it("doesn't break when the point pointed at is gone from a shorter trend", async () => {
-        const { state } = withTrend();
-        const element = await card(state);
-        await settled(element);
-        (element as unknown as { hovered: number }).hovered = 25;
+    it("tells a county's figures in a tooltip for a mouse, not for a touch", async () => {
+        const element = await card();
+        const point = async (pointerType: string) => {
+            county(element, "helsingin_kaupunki")?.dispatchEvent(new PointerEvent("pointermove", { pointerType }));
+            await element.updateComplete;
+            return textOf(find(element, ".map-room .look-tip"));
+        };
+        expect(await point("touch")).toBeUndefined();
+        expect(await point("mouse")).toBe("Helsingin kaupunkiIlmaantuvuus 6,1 / 100 000Tapaukset 41, viikkoa aiemmin 30");
+    });
+
+    it("draws the whole country's line beside a county's only", async () => {
+        expect(all(await card(), ".plot .line")).toHaveLength(1);
+        const element = await card({ default_area: "lapin_hyvinvointialue" });
+        expect(all(element, ".plot .line")).toHaveLength(2);
+        expect(textOf(find(element, ".look-legend"))).toBe("Lapin HA Koko maa");
+    });
+
+    it("moves along the trend with the arrow keys", async () => {
+        const element = await card({ default_area: "lapin_hyvinvointialue" });
+        find(element, ".plot")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
         await element.updateComplete;
-        expect(shadow(element).querySelector(".trend-bubble")?.textContent).toContain("Vk 37");
+        expect(textOf(find(element, ".trend .look-tip"))).toBe("Viikko 36, 31.8.–6.9.Lapin HA 5 Koko maa 5");
     });
 
-    it("tries a failed fetch again when the card is shown again, if it was hidden before the retry", async () => {
-        const { state, callWS } = withTrend();
-        callWS.mockRejectedValueOnce(new Error("Connection lost"));
-        const element = await card(state);
-        await settled(element);
-        expect(shadow(element).querySelector(".trend")).toBeNull();
-        element.remove();
-        document.body.append(element);
-        await settled(element);
-        expect(trendCalls(callWS)).toHaveLength(2);
-        expect(shadow(element).querySelector(".trend")).not.toBeNull();
-    });
-
-    it("draws no trend when asked not to", async () => {
-        const { state, callWS } = withTrend();
-        const element = await card(state, { entity: ENTITY, show_trend: false });
-        await settled(element);
-        expect(trendCalls(callWS)).toHaveLength(0);
-        expect(shadow(element).querySelector(".trend")).toBeNull();
-    });
-
-    it("does not ask again when nothing it depends on changed", async () => {
-        const { state, callWS } = withTrend();
-        const element = await card(state);
-        await settled(element);
-        element.hass = { ...state, states: { ...state.states } };
-        await settled(element);
+    it("asks for each trend once, and again a minute after a failure", async () => {
+        const callWS = vi.fn().mockRejectedValueOnce(new Error("no connection")).mockResolvedValue({});
+        const state = hass({ callWS: callWS as unknown as HomeAssistant["callWS"] });
+        const element = await card({}, state);
+        element.requestUpdate();
+        await settle(element);
+        expect(callWS).toHaveBeenCalledTimes(1);
+        vi.advanceTimersByTime(60_000);
+        await settle(element);
+        element.requestUpdate();
+        await settle(element);
         expect(callWS).toHaveBeenCalledTimes(2);
-        expect(trendCalls(callWS)).toHaveLength(1);
-    });
-});
-
-describe("the flu-like illness visits", () => {
-    const VISITS: Area[] = [
-        {
-            area_id: "finland",
-            name: "Kaikki alueet",
-            share_last_week: 0.0125,
-            share_two_weeks_ago: 0.011,
-            visits_last_week: 250,
-            all_visits_last_week: 2000000,
-            entity_id: "sensor.thl_influenssankaltaiset_kaynnit",
-        },
-        {
-            area_id: "lapin_hyvinvointialue",
-            name: "Lapin hyvinvointialue",
-            share_last_week: 0.05,
-            visits_last_week: 12,
-            all_visits_last_week: 24000,
-        },
-    ];
-
-    function visits(): HomeAssistant {
-        return {
-            locale: { language: "fi" },
-            states: {
-                "sensor.thl_influenssankaltaiset_kaynnit": {
-                    entity_id: "sensor.thl_influenssankaltaiset_kaynnit",
-                    state: "0.0125",
-                    attributes: { friendly_name: "THL Influenssankaltaiset käynnit", last_week: 37, values: VISITS },
-                },
-            },
-        };
-    }
-
-    // The space before a percent sign is the language's, as the frontend's blankBeforePercent has it: only cs, de, fi, fr,
-    // sk and sv have one, by their exact code, so Swiss German has none.
-    describe("the percent sign of a share", () => {
-        it.each([
-            { language: "fi", last: "Viime viikko: 0,5 %", before: "Toissa viikko: 0,25 %" },
-            { language: "sv", last: "Last week: 0,5 %", before: "Two weeks ago: 0,25 %" },
-            { language: "de", last: "Last week: 0,5 %", before: "Two weeks ago: 0,25 %" },
-            { language: "cs", last: "Last week: 0,5 %", before: "Two weeks ago: 0,25 %" },
-            { language: "fr", last: "Last week: 0,5 %", before: "Two weeks ago: 0,25 %" },
-            { language: "sk", last: "Last week: 0,5 %", before: "Two weeks ago: 0,25 %" },
-            // A language with its region isn't one of the codes, so Finnish in Finland has none, as in the frontend.
-            { language: "fi-FI", last: "Viime viikko: 0,5%", before: "Toissa viikko: 0,25%" },
-            { language: "en", last: "Last week: 0.5%", before: "Two weeks ago: 0.25%" },
-            { language: "hi", last: "Last week: 0.5%", before: "Two weeks ago: 0.25%" },
-            { language: "de-CH", last: "Last week: 0.5%", before: "Two weeks ago: 0.25%" },
-        ])("is written $last in the language $language", async ({ language, last, before }) => {
-            const state = { ...visits(), locale: { language } };
-            const sensor = state.states["sensor.thl_influenssankaltaiset_kaynnit"]!;
-            sensor.attributes = {
-                ...sensor.attributes,
-                values: [{ ...VISITS[0], share_last_week: 0.5, share_two_weeks_ago: 0.25 }, VISITS[1]],
-            };
-            const root = shadow(await card(state, { entity: "sensor.thl_influenssankaltaiset_kaynnit" }));
-            const figures = (root.querySelector(".stats-container")?.textContent ?? "").replace(/[\s\u00a0]+/g, " ");
-            expect(figures).toContain(last);
-            expect(figures).toContain(before);
-        });
     });
 
-    it("are named by the name the sensor gives them", async () => {
-        const state = visits();
-        const sensor = state.states["sensor.thl_influenssankaltaiset_kaynnit"]!;
-        sensor.attributes = { ...sensor.attributes, disease_name: "Flu-like illness visits" };
-        const root = shadow(await card(state, { entity: "sensor.thl_influenssankaltaiset_kaynnit" }));
-        expect(root.querySelector(".disease-name")?.textContent?.trim()).toBe("Flu-like illness visits");
-    });
+    it("asks again for everything that failed within the minute, not only for the last", async () => {
+        const callWS = vi.fn().mockRejectedValue(new Error("no connection"));
+        const element = await card({ entity: [FLU, VISITS] }, hass({ callWS: callWS as unknown as HomeAssistant["callWS"] }));
+        vi.advanceTimersByTime(30_000);
+        all(element, ".look-pill")[1].click();
+        await settle(element);
+        expect(callWS).toHaveBeenCalledTimes(2);
 
-    it("are named without one as Home Assistant composes the sensor's name, less the THL its device's name starts with", async () => {
-        const root = shadow(await card(visits(), { entity: "sensor.thl_influenssankaltaiset_kaynnit" }));
-        expect(root.querySelector(".disease-name")?.textContent?.trim()).toBe("Influenssankaltaiset käynnit");
-        const composed = { ...visits(), formatEntityName: () => "THL Visits renamed" };
-        const renamed = shadow(await card(composed, { entity: "sensor.thl_influenssankaltaiset_kaynnit" }));
-        expect(renamed.querySelector(".disease-name")?.textContent?.trim()).toBe("Visits renamed");
-    });
-
-    it("show the share of visits and how many there were", async () => {
-        const root = shadow(await card(visits(), { entity: "sensor.thl_influenssankaltaiset_kaynnit" }));
-        const figures = root.querySelector(".stats-container")?.textContent?.replace(/\s+/g, " ");
-        expect(figures).toContain("Viime viikko: 0,013 %");
-        expect(figures).toContain("Käynnit: 250 / 2 000 000");
-        expect(figures).toContain("Toissa viikko: 0,011 %");
-    });
-
-    it("colour by the change of the share when asked to", async () => {
-        const values = [VISITS[0], { ...VISITS[1], share_two_weeks_ago: 0.1 }];
-        const state = visits();
-        state.states["sensor.thl_influenssankaltaiset_kaynnit"]!.attributes.values = values;
-        const root = shadow(await card(state, { entity: "sensor.thl_influenssankaltaiset_kaynnit", color_by: "change" }));
-        expect(root.querySelector("#lapin_hyvinvointialue")?.getAttribute("style")).toContain(FALLING_FAST);
-    });
-
-    it("write the visits on the map and colour by the share", async () => {
-        const root = shadow(await card(visits(), { entity: "sensor.thl_influenssankaltaiset_kaynnit" }));
-        const labels = [...root.querySelectorAll(".amount")].map((span) => span.textContent?.trim());
-        expect(labels).toContain("12");
-        expect(root.querySelector("#lapin_hyvinvointialue")?.getAttribute("style")).toContain(RISING_FAST);
-    });
-});
-
-describe("the capital region", () => {
-    it("is drawn again larger under the figures, with its numbers there instead of on the map", async () => {
-        const root = shadow(await card(hass()));
-        const inset = root.querySelector(".side .inset");
-        expect(inset).not.toBeNull();
-        expect([...root.querySelector(".side")!.children].map((child) => child.className)).toEqual(["figures", "inset-room"]);
-        expect(inset?.getAttribute("aria-hidden")).toBe("true");
-        expect(inset?.querySelector(".inset-caption")?.textContent).toBe("Pääkaupunkiseutu");
-        expect(inset?.querySelectorAll(".amount")).toHaveLength(3);
-        expect(root.querySelectorAll(".map .amount")).toHaveLength(20);
-        expect(root.querySelector(".map .frame")).not.toBeNull();
-    });
-
-    it("chooses a county clicked in the inset", async () => {
-        const element = await card(hass());
-        const paths = [...shadow(element).querySelectorAll(".inset path")];
-        expect(paths.length).toBeGreaterThan(3);
-        // The inset's copies are for the pointer only: the keyboard reaches the counties on the map.
-        expect(paths.every((path) => !path.hasAttribute("tabindex") && !path.hasAttribute("id"))).toBe(true);
-        paths[0].dispatchEvent(new Event("click"));
-        await element.updateComplete;
-        expect(shadow(element).querySelector(".inset .selected-outline")).not.toBeNull();
-        expect(shadow(element).querySelector(".map .selected-outline")).not.toBeNull();
-    });
-
-    it("stays on the map when the inset is turned off, Helsinki's number moved into the sea off Vantaa's", async () => {
-        const values = [...AREAS, { area_id: "helsingin_kaupunki", name: "Helsingin kaupunki", amount_last_week: 186 }];
-        const root = shadow(await card(hass({ values }), { entity: ENTITY, show_inset: false }));
-        expect(root.querySelector(".inset")).toBeNull();
-        expect(root.querySelector(".frame")).toBeNull();
-        const labels = [...root.querySelectorAll(".map .amount")];
-        expect(labels).toHaveLength(23);
-        const helsinki = labels.find((label) => label.textContent === "186")?.getAttribute("style") ?? "";
-        expect(Number(/top: ([\d.]+)%/.exec(helsinki)?.[1])).toBeGreaterThan(97);
-    });
-
-    it("writes the numbers on the map in the user's number format", async () => {
-        const values = [...AREAS, { area_id: "kanta-hameen_hyvinvointialue", name: "Kanta-Häme", amount_last_week: 1234 }];
-        const root = shadow(await card(hass({ values })));
-        expect([...root.querySelectorAll(".amount")].some((label) => /^1\s234$/.test(label.textContent ?? ""))).toBe(true);
-    });
-});
-
-describe("the chosen county", () => {
-    it("keeps its colour and gets an outline drawn over its neighbours, the counties keeping their order", async () => {
-        const element = await card(hass(), { entity: ENTITY, default_area: "pirkanmaan_hyvinvointialue" });
-        const root = shadow(element);
-        const order = [...root.querySelectorAll(".map path[id]")].map((path) => path.id);
-        const outline = root.querySelector(".map .selected-outline");
-        expect(outline?.getAttribute("d")).toBe(root.querySelector("#pirkanmaan_hyvinvointialue")?.getAttribute("d"));
-        expect(outline?.parentElement?.lastElementChild).toBe(outline);
-
-        (root.querySelector("#lapin_hyvinvointialue") as SVGElement).dispatchEvent(new Event("click"));
-        await element.updateComplete;
-        expect([...root.querySelectorAll(".map path[id]")].map((path) => path.id)).toEqual(order);
-    });
-});
-
-describe("the colour key", () => {
-    it("says what the colours mean, by level against the whole country", async () => {
-        const key = shadow(await card(hass())).querySelector(".key");
-        expect(key?.querySelectorAll(".swatches span")).toHaveLength(6);
-        expect([...(key?.querySelectorAll(".bounds span") ?? [])].map((span) => span.textContent)).toEqual([
-            "0",
-            "< 0,5",
-            "< 0,8",
-            "≈ 1",
-            "> 1,25",
-            "> 2",
+        callWS.mockResolvedValue({});
+        vi.advanceTimersByTime(60_000);
+        await settle(element);
+        all(element, ".look-pill")[0].click();
+        await settle(element);
+        expect(callWS.mock.calls.map(([message]) => (message as { statistic_ids: string[] }).statistic_ids[0])).toEqual([
+            `${FLU}_finland_incidence`,
+            `${VISITS}_finland`,
+            `${VISITS}_finland`,
+            `${FLU}_finland_incidence`,
         ]);
-        expect(key?.querySelector(".key-caption")?.textContent).toBe("ilmaantuvuus koko maahan verrattuna");
     });
 
-    it("gives the bounds of the change when colouring by change", async () => {
-        const key = shadow(await card(hass(), { entity: ENTITY, color_by: "change" })).querySelector(".key");
-        expect(key?.querySelector(".bounds span:last-child")?.textContent).toBe("+40 %");
-        expect(key?.querySelector(".key-caption")?.textContent).toBe("muutos edellisestä viikosta");
+    it("leaves no timer behind when it is removed, also with a fetch still on its way", async () => {
+        const failing = () => hass({ callWS: vi.fn().mockRejectedValue(new Error("no connection")) as unknown as HomeAssistant["callWS"] });
+        const waiting = await card({}, failing());
+        expect(vi.getTimerCount()).toBe(1);
+        waiting.remove();
+        expect(vi.getTimerCount()).toBe(0);
+
+        let fail: (reason: Error) => void = () => undefined;
+        const callWS = vi.fn(() => new Promise((_, reject) => (fail = reject)));
+        const fetching = await card({}, hass({ callWS: callWS as unknown as HomeAssistant["callWS"] }));
+        fetching.remove();
+        fail(new Error("no connection"));
+        await settle(fetching);
+        expect(vi.getTimerCount()).toBe(0);
     });
 
-    it("is left out when asked", async () => {
-        expect(shadow(await card(hass(), { entity: ENTITY, show_key: false })).querySelector(".key")).toBeNull();
-    });
-});
-
-describe("several diseases", () => {
-    function two(): HomeAssistant {
+    it("keeps the county chosen when the disease is switched", async () => {
         const state = hass();
-        state.states["sensor.thl_norovirus"] = {
-            entity_id: "sensor.thl_norovirus",
-            state: "40",
-            attributes: { disease_name: "Norovirus", last_week: 37, values: [{ ...AREAS[0], amount_last_week: 40 }, AREAS[1]] },
-        };
-        return state;
-    }
-
-    it("are switched between with a button each, the chosen county staying chosen", async () => {
-        const element = await card(two(), { entity: [ENTITY, "sensor.thl_norovirus"], default_area: "lapin_hyvinvointialue" });
-        const root = shadow(element);
-        const chips = [...root.querySelectorAll(".chip")] as HTMLButtonElement[];
-        expect(chips.map((chip) => chip.textContent?.trim())).toEqual(["Influenssa", "Norovirus"]);
-        expect(chips[0].getAttribute("aria-pressed")).toBe("true");
-
-        chips[1].click();
-        await element.updateComplete;
-        expect(root.querySelector(".disease-name")?.textContent?.trim()).toBe("Norovirus");
-        expect(root.querySelector(".stats-title")?.textContent).toBe("Lapin hyvinvointialue");
+        state.states["sensor.noro"] = entity("sensor.noro", "Norovirus", [AREAS[0], { ...AREAS[1], amount_last_week: 4 }]);
+        const element = await card({ entity: [FLU, "sensor.noro"] }, state);
+        county(element, "lapin_hyvinvointialue")?.dispatchEvent(new Event("click"));
+        await settle(element);
+        all(element, ".look-pill")[1].click();
+        await settle(element);
+        expect(textOf(find(element, ".heading > .look-sub"))).toContain("Lapin HA");
+        expect(tiles(element)[1]).toContain("Tapaukset 4");
     });
 
-    it("has no buttons for one", async () => {
-        expect(shadow(await card(two())).querySelector(".chips")).toBeNull();
-        expect(shadow(await card(two(), { entity: [ENTITY] })).querySelector(".chips")).toBeNull();
+    it("has a dash for visits THL has no count of", async () => {
+        const state = hass();
+        const county = { ...VISIT_AREAS[0], area_id: "kainuun_hyvinvointialue", share_last_week: null, visits_last_week: null };
+        state.states[VISITS] = entity(VISITS, "Influenssankaltaiset käynnit", [...VISIT_AREAS, county]);
+        expect(tiles(await card({ entity: VISITS, default_area: "kainuun_hyvinvointialue" }, state))[1]).toMatch(/^Käynnit –/);
+    });
+
+    it("writes on the map the numbers that fit, and no zeros", async () => {
+        const state = hass();
+        const written = async (cases: number) => {
+            const areas = AREAS.map((one) => (one.area_id === "lapin_hyvinvointialue" ? { ...one, amount_last_week: cases } : one));
+            state.states[FLU] = entity(FLU, "Influenssa", areas);
+            const element = await card({ show_inset: false }, { ...state });
+            // Nothing has a size here, so the map's is set as a card 9 rows high has it.
+            (element as unknown as { mapScale: number }).mapScale = 296 / 2898;
+            await settle(element);
+            return all(element, ".map-room .amount").map(textOf);
+        };
+        // Kainuu has no cases, and Helsinki is too small for its 41.
+        expect(await written(12)).toEqual(["12"]);
+        expect(await written(123_456_789)).toEqual([]);
+    });
+
+    it("keeps its buttons while the sensor shown is unavailable", async () => {
+        const state = hass();
+        state.states["sensor.gone"] = { entity_id: "sensor.gone", state: "unavailable", attributes: { friendly_name: "THL Norovirus" } };
+        const element = await card({ entity: ["sensor.gone", FLU] }, state);
+        expect(textOf(find(element, ".message"))).toBe("Tautien lukumäärät eivät ole saatavilla.");
+        all(element, ".look-pill")[1].click();
+        await settle(element);
+        expect(textOf(find(element, ".look-title"))).toBe("Influenssa");
+    });
+
+    it("gives a tile's tap to Home Assistant with the area's own sensor", async () => {
+        const element = await card({ default_area: "lapin_hyvinvointialue" });
+        const actions: unknown[] = [];
+        element.addEventListener("hass-action", (event) => actions.push((event as CustomEvent).detail));
+        all(element, ".tile").forEach((tile) => tile.click());
+        expect(actions).toEqual(
+            ["_incidence", "", "_incidence"].map((kind) => ({
+                action: "tap",
+                config: expect.objectContaining({ entity: `${FLU}_lapin_hyvinvointialue${kind}` }) as unknown,
+            })),
+        );
     });
 });
 
-describe("the same week a year ago", () => {
-    it("is shown when the statistics reach that far, and left out when they don't", async () => {
-        const shortCalls = vi.fn().mockResolvedValue({});
-        const callWS = vi.fn().mockImplementation(async (message: { end_time?: string; statistic_ids: string[] }) => {
-            if (!message.end_time) {
-                return {};
-            }
-            // Week 37's figure was shown during week 38 a year ago, from Monday 15 September 2025.
-            return { [message.statistic_ids[0]]: [{ start: new Date(2025, 8, 16).getTime(), mean: 24 }] };
-        });
-        vi.useFakeTimers({ toFake: ["Date"] });
-        vi.setSystemTime(new Date(2026, 8, 16, 12));
-        const values = AREAS.map((area) => ({ ...area, entity_id: `sensor.${area.area_id}` }));
-        const element = await card({ ...hass({ values }), callWS } as HomeAssistant);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        await element.updateComplete;
-        vi.useRealTimers();
-        expect(shadow(element).querySelector(".stats-container")?.textContent?.replace(/\s+/g, " ")).toContain("Vuosi sitten: 24");
+describe("the list", () => {
+    const config: Partial<ThlCardConfig> = { layout: "list", entity: [FLU, VISITS, "sensor.missing"] };
 
-        const without = await card({ ...hass({ values }), callWS: shortCalls } as HomeAssistant);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        await without.updateComplete;
-        expect(shortCalls.mock.calls.some(([message]) => message.end_time)).toBe(true);
-        expect(shadow(without).querySelector(".stats-container")?.textContent).not.toContain("Vuosi sitten");
+    it("has a row for each disease, with its week where that isn't the newest", async () => {
+        const element = await card(config);
+        expect(textOf(find(element, ".heading"))).toBe("Koko maa Viikko 37, 7.–13.9.");
+        expect(all(element, ".row").map(textOf)).toEqual([
+            "Influenssa Tapaukset 170 · −15 % 3 / 100 000",
+            "Influenssankaltaiset käynnit Käynnit 220 · +20 % · Viikko 36 0,012 % käynneistä",
+            "Entiteettiä sensor.missing ei ole.",
+        ]);
+    });
+
+    it("has the step of a county, but not of the whole country against itself", async () => {
+        expect(all(await card(config), ".step")).toHaveLength(0);
+        const element = await card({ ...config, entity: [FLU], default_area: "lapin_hyvinvointialue" });
+        expect(find(element, ".step")?.classList).toContain("high2");
+    });
+
+    it("fetches every row's trend at once", async () => {
+        const state = hass();
+        const element = await card(config, state);
+        expect(state.callWS).toHaveBeenCalledOnce();
+        expect(all(element, ".spark .line")).toHaveLength(2);
+    });
+
+    it("opens the whole card of a row, without the list's own title, and keeps it up to date", async () => {
+        const element = await card({ ...config, title: "Taudit" });
+        const dialog = find(element, "dialog") as HTMLDialogElement;
+        dialog.showModal = () => dialog.setAttribute("open", "");
+        all(element, ".row")[0].click();
+        const inner = dialog.querySelector("thl-card") as ThlCard;
+        await settle(inner);
+        expect(textOf(find(inner, ".look-title"))).toBe("Influenssa");
+        expect(find(inner, ".close")).toBeDefined();
+
+        const next = hass();
+        next.states[FLU] = entity(FLU, "Influenssa", [area("finland", "Kaikki hyvinvointialueet", 99, 170, 1.8)], 38);
+        element.hass = next;
+        await settle(element);
+        await settle(inner);
+        expect(tiles(inner)[1]).toBe("Tapaukset 99 −42 %");
     });
 });

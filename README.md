@@ -5,8 +5,8 @@ Welfare (THL).
 
 [![GitHub Release][releases-shield]][releases] [![GitHub Release Date][release-date-shield]][releases] [![Downloads][downloads-shield]][releases] [![Marketplace][marketplace-shield]][marketplace] [![License][license-shield]](LICENSE)
 
-<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/dashboard-light.png#gh-light-mode-only" width="1000" alt="A dashboard with four maps of Finland's wellbeing services counties, coloured by incidence: COVID-19, influenza, flu-like illness visits and norovirus in February, each with Pirkanmaa's figures and its trend over 26 weeks">
-<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/dashboard-dark.png#gh-dark-mode-only" width="1000" alt="A dashboard with four maps of Finland's wellbeing services counties, coloured by incidence: COVID-19, influenza, flu-like illness visits and norovirus in February, each with Pirkanmaa's figures and its trend over 26 weeks">
+<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/dashboard-light.png#gh-light-mode-only" width="1000" alt="A dashboard with four maps of Finland's wellbeing services counties in February, coloured by incidence, one each for COVID-19, influenza, flu-like illness visits and norovirus, each with Pirkanmaa's figures and its trend over a year">
+<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/dashboard-dark.png#gh-dark-mode-only" width="1000" alt="A dashboard with four maps of Finland's wellbeing services counties in February, coloured by incidence, one each for COVID-19, influenza, flu-like illness visits and norovirus, each with Pirkanmaa's figures and its trend over a year">
 
 The data in the picture is made up.
 
@@ -127,18 +127,17 @@ A graph therefore shows each week about a week after the week it describes. The 
 ## THL card
 
 <p>
-<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/thl-card-country-light.png#gh-light-mode-only" width="400" alt="Influenza on a map of Finland's wellbeing services counties, each coloured by its incidence against the whole country and labelled with its cases, the whole country's figures beside the map, the capital region enlarged below them, a colour key and a six-month trend">
-<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/thl-card-country-dark.png#gh-dark-mode-only" width="400" alt="Influenza on a map of Finland's wellbeing services counties, each coloured by its incidence against the whole country and labelled with its cases, the whole country's figures beside the map, the capital region enlarged below them, a colour key and a six-month trend">
-<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/thl-card-county-light.png#gh-light-mode-only" width="400" alt="Buttons for influenza and norovirus over the map, coloured by the change from the week before, with Pirkanmaa chosen and outlined, its figures including the same week a year ago, and its own trend">
-<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/thl-card-county-dark.png#gh-dark-mode-only" width="400" alt="Buttons for influenza and norovirus over the map, coloured by the change from the week before, with Pirkanmaa chosen and outlined, its figures including the same week a year ago, and its own trend">
+<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/thl-card-country-light.png#gh-light-mode-only" width="400" alt="Influenza in the whole country, with its incidence, its cases and the incidence a year ago in three tiles, a map of the wellbeing services counties coloured by incidence and labelled with cases, the capital region enlarged beside it, and the incidence over a year">
+<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/thl-card-country-dark.png#gh-dark-mode-only" width="400" alt="Influenza in the whole country, with its incidence, its cases and the incidence a year ago in three tiles, a map of the wellbeing services counties coloured by incidence and labelled with cases, the capital region enlarged beside it, and the incidence over a year">
+<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/thl-card-county-light.png#gh-light-mode-only" width="400" alt="Buttons for influenza and norovirus over the figures, the map coloured by the change from the week before with Pirkanmaa chosen and outlined, and its incidence over a year beside the whole country's dashed line">
+<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/thl-card-county-dark.png#gh-dark-mode-only" width="400" alt="Buttons for influenza and norovirus over the figures, the map coloured by the change from the week before with Pirkanmaa chosen and outlined, and its incidence over a year beside the whole country's dashed line">
 </p>
 
-The integration comes with a dashboard card that draws one disease, or the flu-like illness visits, on a map of the
+The integration comes with a dashboard card that draws a disease, or the flu-like illness visits, on a map of the
 wellbeing services counties. Each county is coloured by how it compares with the whole country, or by how its cases
 changed from the week before. Clicking a county shows its own figures and trend.
 
-One card can switch between several diseases. The capital region, whose counties are too small to point at on the map,
-is drawn again larger under the figures.
+One card can switch between several diseases, or list them with a row for each.
 
 The integration serves the card itself and adds it to the dashboards' resources when it starts, so the card is always
 the integration's own version. With the resources set in YAML (`resource_mode: yaml`), it can't add or update
@@ -146,108 +145,106 @@ itself, and the log says which line to add, change or remove.
 
 ### Card options
 
-The card has a visual editor. Add it from the card picker and choose the disease. The options can also be written by
-hand, and `height_mode`, `height` and `max_height` only by hand. In a sections view the layout tab sets the card's
-height. They are for where there is no layout tab, such as a masonry or panel view, or a stack or other card the card is
-inside, even in a sections view.
+The card has a visual editor with every option. Add the card from the card picker and choose the disease.
 
-| Name           | Type           | Description                                                                                                                                                                                                                                                                                                                | Default                                                                         |
-| -------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `type`         | string         | **Required.** `custom:thl-card`                                                                                                                                                                                                                                                                                            |                                                                                 |
-| `entity`       | string or list | **Required.** The whole country's sensor of a disease, or of the flu-like illness visits, or a list of them                                                                                                                                                                                                                |                                                                                 |
-| `color_by`     | string         | `level` compares each county with the whole country, `change` with its own week before                                                                                                                                                                                                                                     | `level`                                                                         |
-| `default_area` | string         | The `area_id` of a county chosen whenever the card loads, such as `pirkanmaan_hyvinvointialue`                                                                                                                                                                                                                             | the whole country                                                               |
-| `show_trend`   | boolean        | A line of the chosen area's past six months under its figures                                                                                                                                                                                                                                                              | `true`                                                                          |
-| `show_inset`   | boolean        | The capital region drawn again larger under the figures                                                                                                                                                                                                                                                                    | `true`                                                                          |
-| `show_key`     | boolean        | A key under the map that says what the colours mean                                                                                                                                                                                                                                                                        | `true`                                                                          |
-| `map_width`    | number         | The map's width, in pixels. Held to a height, the map shrinks below it to fit                                                                                                                                                                                                                                              | follows the card                                                                |
-| `height_mode`  | string         | How tall the card is. `auto` fits its content, `fixed` keeps it at `height`, `max` lets it grow up to `max_height`. See [Sizes](#sizes)                                                                                                                                                                                    | `fixed` when `height` is set, `max` when only `max_height` is, otherwise `auto` |
-| `height`       | number         | The card's height in pixels, for `fixed`                                                                                                                                                                                                                                                                                   |                                                                                 |
-| `row_step`     | string         | How the card rounds its height on automatic rows in a sections view, with `height_mode` `auto` or `max`. `full` rounds it up to whole rows, so the cards under it stay on the rows. `half` rounds it up to half rows, which saves space but can leave the cards under it half a row off the rows of the sections beside it | `full`                                                                          |
-| `max_height`   | number         | The card's greatest height in pixels, for `max`                                                                                                                                                                                                                                                                            |                                                                                 |
+| Name                | Type           | Description                                                                                                                                                     | Default           |
+| ------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `type`              | string         | `custom:thl-card`                                                                                                                                               | required          |
+| `entity`            | string or list | The whole country's sensor of a disease, or of the flu-like illness visits, or a list of them                                                                   | required          |
+| `layout`            | string         | `full` shows one disease with its map, `list` every disease on a row of its own                                                                                 | `full`            |
+| `title`             | string         | The card's title. Left out, it is the name of the disease, or in the list the name of the area. If it is a space, the area and the week take the title's place  |                   |
+| `icon`              | string         | An icon before the title, such as `mdi:virus`                                                                                                                   |                   |
+| `default_area`      | string         | The `area_id` of a county chosen whenever the card loads, such as `pirkanmaan_hyvinvointialue`. In the list, the area whose figures it shows                    | the whole country |
+| `color_by`          | string         | `level` compares each county with the whole country, `change` with its own week before                                                                          | `level`           |
+| `show_key`          | boolean        | The key to the colours beside the map                                                                                                                           | `true`            |
+| `show_inset`        | boolean        | The capital region drawn again larger beside the map                                                                                                            | `true`            |
+| `show_trend`        | boolean        | The trend over a year under the map                                                                                                                             | `true`            |
+| `map_rows`          | number         | The height of the map in a sections view's rows, from 4 to 10                                                                                                   | `5`               |
+| `tap_action`        | action         | What a tap on a figure does, as a [Home Assistant action](https://www.home-assistant.io/dashboards/actions/). By default it opens the sensor the figure is from | `more-info`       |
+| `hold_action`       | action         | The same for a hold                                                                                                                                             |                   |
+| `double_tap_action` | action         | The same for a double tap                                                                                                                                       |                   |
+
+### The figures
+
+Three tiles show the chosen area's figures for the newest week.
+
+- The incidence per 100 000 people, or for the flu-like illness visits their share of all primary care visits
+- The cases, or the visits, with the change from the week before. A dash means there were none to compare with
+- The incidence or the share in the same week a year ago, when Home Assistant's statistics reach that far
+
+The area and the week are under the title. A wellbeing services county's name is shortened there to fit, and the whole
+name is in a tooltip.
 
 ### The map
 
-Each county is coloured, and its cases, or for the flu-like illness visits the visits, are written at its middle.
-Clicking a county chooses it and outlines it, and clicking it again goes back to the whole country. The counties can
+Each county is coloured, and its cases, or for the flu-like illness visits the visits, are written on it. A number that
+doesn't fit inside its county is left out, and so is a zero. Pointing at a county with a mouse shows its name and
+figures. Clicking it chooses it and outlines it, and clicking it again goes back to the whole country. The counties can
 also be chosen from the keyboard, with Tab and Enter.
 
-Helsinki and Vantaa and Kerava are a few pixels each on the map. The capital region is therefore drawn again about five
-times larger under the figures, with a dashed frame on the map around what it shows. Its counties and their numbers
-are chosen there. With `show_inset: false` it is left out, and their numbers are on the map with the rest, as hard to
-point at as they are small.
+The counties of the capital region are a few pixels each on the map. They are drawn again larger beside it, with a dashed
+frame on the map around what is enlarged, and can be chosen there. Only a zero is left out of the numbers there, so a
+long one may reach over its county's border.
 
 ### The colours
 
-By default a county is coloured by its level compared with the whole country. The level is its incidence per 100,000
-people for a disease, or its share of flu-like illness visits. The level is what makes counties comparable, since a
-large county has more cases simply because more people live there.
+By default a county is coloured by its incidence, or its share of flu-like illness visits, compared with the whole
+country's. There are five steps of one ramp, from the faintest for the lowest to the strongest for the highest.
 
-| Colour      | What it means                                  |
-| ----------- | ---------------------------------------------- |
-| Blue        | No cases at all                                |
-| Green       | Less than half the whole country's level       |
-| Light green | Less than 0.8 times the whole country's level  |
-| Yellow      | About the same as the whole country            |
-| Orange      | More than 1.25 times the whole country's level |
-| Red         | More than twice the whole country's level      |
+| Step    | What it means                                  |
+| ------- | ---------------------------------------------- |
+| Grey    | No cases at all                                |
+| Lowest  | Less than half the whole country's level       |
+| Low     | Less than 0.8 times the whole country's level  |
+| Middle  | About the same as the whole country            |
+| High    | More than 1.25 times the whole country's level |
+| Highest | More than twice the whole country's level      |
 
-With `color_by: change` a county is coloured by how its cases changed from the week before instead, or for the
-flu-like illness visits, how their share changed:
+With `color_by: change` a county is coloured by how its cases, or its share of flu-like illness visits, changed from the
+week before.
 
-| Colour      | What it means                                        |
-| ----------- | ---------------------------------------------------- |
-| Blue        | No cases at all, this week or the week before        |
-| Green       | Cases fell by more than 40%                          |
-| Light green | Cases fell by more than 10%                          |
-| Yellow      | Little change either way, or no week to compare with |
-| Orange      | Cases rose by more than 10%                          |
-| Red         | Cases rose by more than 40%                          |
+| Colour       | What it means                                         |
+| ------------ | ----------------------------------------------------- |
+| Faint grey   | No cases in either week                               |
+| Blue         | Fell by more than 40%                                 |
+| Light blue   | Fell by more than 10%                                 |
+| Grey         | Little change either way, or no cases to compare with |
+| Light orange | Rose by more than 10%                                 |
+| Orange       | Rose by more than 40%                                 |
 
-The key under the map gives the same bounds. A county the sensor carries no numbers for is left the colour of the
-text.
+The key beside the map gives the limits as this week's actual figures. A county the sensor carries no numbers for is
+almost transparent.
 
-### The figures and the trend
+### The trend
 
-Beside or under the map are the whole country's figures, last week's cases and incidence, the week before, and the
-change. A county that had no cases the week before has a dash for the change, as there is nothing to compare with. For
-the flu-like illness visits they are the share of visits, how many there were, and the share the week before. A chosen
-county shows its own figures instead.
-
-The same week a year ago is shown too, when Home Assistant's statistics reach that far.
-
-The trend covers the past six months, drawn from the statistics the integration keeps for each area's sensor. It is
-the incidence when colouring by level, and the cases when colouring by change. Pointing at it, tapping it or moving
-along it with the arrow keys shows a week and its figure. THL publishes a week's figures during the week after, so the
-newest point is the figure the sensor shows now, and the others are each named by the week their figure is from.
+The trend is the incidence, or the share of flu-like illness visits, over the past year, whichever way the map is
+coloured. It is drawn from the statistics the integration keeps for each area's sensor. A chosen county's line has the
+whole country's beside it, dashed. Pointing at the trend, tapping it or moving along it with the arrow keys shows a
+week and its figures, each named by the week the figure is from.
 
 ### Several diseases
 
-Given a list of sensors, the card shows buttons over the map to switch between them, on one line that scrolls sideways
-when they don't fit. The first is shown when the card loads, and the chosen county stays chosen when switching.
+Given a list of sensors, the card shows buttons to switch between them, on one line that scrolls sideways when they
+don't fit. The first is shown when the card loads, and the chosen county stays chosen when switching.
+
+With `layout: list` each disease has a row instead, with its cases, the change from the week before, its trend and its
+incidence. The dot is the colour the area has on the map, and is left out when the whole country would be compared with
+itself. A disease whose newest week is older than the others' says which week it is from. Clicking a row opens the
+disease's map and figures over the dashboard.
+
+<p>
+<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/thl-card-list-light.png#gh-light-mode-only" width="493" alt="A list of influenza, flu-like illness visits, COVID-19 and norovirus in Pirkanmaa, each on a row with its cases, the change from the week before, a small trend line and its incidence">
+<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/thl-card-list-dark.png#gh-dark-mode-only" width="493" alt="A list of influenza, flu-like illness visits, COVID-19 and norovirus in Pirkanmaa, each on a row with its cases, the change from the week before, a small trend line and its incidence">
+</p>
 
 ### Sizes
 
-In a sections view the card is the section's full width by default, and can be made as narrow as 9 columns. A card set
-to fewer is shown at 9. On automatic rows it ends on whole rows, or on half rows with `row_step: half`, and any room
-left over goes under the disease. With `max_height`, it grows the same way up to that height rounded down to its rows,
-so it stays on the rows when it reaches it too. A card 290 pixels wide or more, which is a whole section even in a view of four, puts the figures beside the map, over the
-sea west of it, with the capital region below them. A narrower card keeps them under the map, with the capital region
-under them. In a wider card the map and the figures stay together in the middle. The map grows with the card up to a
-point, and the shapes and the numbers on them scale together.
+The card's height follows from its options and is always whole rows of a sections view. With one disease it is 9 rows.
+The buttons of several diseases add one, `show_trend: false` takes away two, and `map_rows` changes the map's part of 5.
+The list has one row for its title and one for each disease.
 
-<p>
-<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/thl-card-narrow-light.png#gh-light-mode-only" width="255" alt="A narrow card with the figures, the capital region, the colour key and the trend under the map">
-<img src="https://raw.githubusercontent.com/jesmak/thl/main/docs/images/thl-card-narrow-dark.png#gh-dark-mode-only" width="255" alt="A narrow card with the figures, the capital region, the colour key and the trend under the map">
-</p>
-
-Set `map_width` to fix the map's width. Held to a height, the map shrinks below it to fit.
-
-Held to a height, by `height_mode` `fixed` or `max` or by rows set in the layout tab of a sections view, nothing
-scrolls. The disease stays at the top, the key and the trend at the bottom, and the map between them shrinks to fit.
-The card never gets lower than these need with a map 200 px high and the figures under it, as they are in a card under
-290 px wide, and the texts under the map keep to one line, with the whole text as a tooltip. Rows set in the layout tab
-are used instead of `height_mode`.
+In a sections view the card is the section's full width by default, and can be made as narrow as 9 columns. On a card
+narrower than about 320 pixels, the key to the colours is east of the map instead of on the sea west of it.
 
 ## Examples
 
@@ -275,6 +272,27 @@ entity:
 color_by: change
 default_area: pirkanmaan_hyvinvointialue
 ```
+
+The same diseases as a list:
+
+```yaml
+type: custom:thl-card
+layout: list
+entity:
+  - sensor.thl_influenssa
+  - sensor.thl_koronavirus_sars_cov_2
+  - sensor.thl_norovirus
+default_area: pirkanmaan_hyvinvointialue
+```
+
+## Upgrading from 2.x
+
+The sensors, their history and the integration's settings carry over. Only the card changed. A card with an option that
+is gone shows an error that names it until it is removed.
+
+- **`map_width`** is gone. The map's height is set in rows with `map_rows`, and its width follows.
+- **`height_mode`, `height`, `max_height` and `row_step`** are gone. The card's height follows from its options, as
+  [Sizes](#sizes) says. Rows set for the card in the layout tab no longer change it.
 
 ## Upgrading from the separate THL card
 

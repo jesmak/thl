@@ -1,27 +1,38 @@
-import type { LovelaceCardConfig } from "./hass";
-import type { RowStepConfig } from "./rows";
+import type { ActionConfig, LovelaceCardConfig } from "./hass";
 
 /** `level` compares each county with the whole country; `change` with its own week before. */
 export type ColorBy = "level" | "change";
+export const COLOR_BY: ColorBy[] = ["level", "change"];
 
-export interface ThlCardConfig extends LovelaceCardConfig, RowStepConfig {
-    /** The whole country's sensor of a disease, or several, which the card switches between with buttons over the map. */
+/** `full` is one disease on the map, `list` every disease on a row of its own. */
+export type Layout = "full" | "list";
+export const LAYOUTS: Layout[] = ["full", "list"];
+
+/** The parts of the full layout that can be left out, in the order the card shows them. */
+export type Part = "show_key" | "show_inset" | "show_trend";
+export const PARTS: Part[] = ["show_key", "show_inset", "show_trend"];
+
+/** The map's height in a sections view's rows. */
+export const MAP_ROWS = { least: 4, most: 10, preferred: 5 };
+
+export interface ActionsConfig {
+    tap_action?: ActionConfig;
+    hold_action?: ActionConfig;
+    double_tap_action?: ActionConfig;
+}
+
+export interface ThlCardConfig extends LovelaceCardConfig, ActionsConfig, Partial<Record<Part, boolean>> {
+    /** The whole country's sensor of a disease, or several: buttons over the map, or the rows of the list. */
     entity: string | string[];
-    /**
-     * Fixes the map's width, in pixels. Held to a height, the map shrinks below it to fit. Left out, the map follows the
-     * width of the card.
-     */
-    map_width?: number;
+    layout?: Layout;
+    /** Left out, the disease, or in the list the area. Only spaces is no title. */
+    title?: string;
+    icon?: string;
     /** How the counties are coloured. Left out, by level. */
     color_by?: ColorBy;
     /** The area_id of a county chosen whenever the card loads. Left out, the whole country. */
     default_area?: string;
-    /** Whether a trend of the chosen area's past six months is drawn with its figures. Left out, it is. */
-    show_trend?: boolean;
-    /** Whether the capital region, too small to point at on the map, is drawn again larger. Left out, it is. */
-    show_inset?: boolean;
-    /** Whether a key under the map says what the colours mean. Left out, it does. */
-    show_key?: boolean;
+    map_rows?: number;
 }
 
 /**
@@ -44,8 +55,8 @@ export interface Area {
     /** Flu-like illness visits as a percentage of all primary care visits. */
     share_last_week?: number | null;
     share_two_weeks_ago?: number | null;
-    visits_last_week?: number;
-    all_visits_last_week?: number;
+    visits_last_week?: number | null;
+    all_visits_last_week?: number | null;
     /** The area's own sensors, whose statistics the trend is drawn from. */
     entity_id?: string | null;
     incidence_entity_id?: string | null;

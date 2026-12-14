@@ -1,158 +1,105 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { HomeAssistant } from "../src/hass";
-import { fetchTrend, fetchYearAgo, isoWeek, weekStart, weeklyPoints, weeksAfter, weeksBefore, withCurrent } from "../src/trend";
+import { fetchTrends, isoWeek, niceTop, startOfWeek, weekStart, weeklyPoints, weeksBefore, withCurrent, yearAgoOf } from "../src/trend";
 
 // Week 38 of 2026 starts on Monday 14 September; the tests run in Helsinki's time.
 const MONDAY = new Date(2026, 8, 14).getTime();
 const NOW = new Date(2026, 8, 16, 12).getTime();
-const DAY = 24 * 60 * 60 * 1000;
 
-/** A day's row as Home Assistant gives it, starting at midnight of a day some weeks before week 38's Monday. */
+/** Midnight of a day some weeks before week 38's Monday, as Home Assistant starts a day's row. */
 const day = (weeks: number, days = 0) => new Date(2026, 8, 14 - 7 * weeks + days).getTime();
 
 afterEach(() => {
     process.env.TZ = "Europe/Helsinki";
 });
 
-describe("the trend", () => {
-    it("starts a week on its Monday", () => {
-        expect(weekStart(MONDAY + 3 * DAY + 5000)).toBe(MONDAY);
+describe("weeks", () => {
+    it("start on their Monday", () => {
+        expect(weekStart(day(0, 3) + 5000)).toBe(MONDAY);
         expect(weekStart(MONDAY)).toBe(MONDAY);
         expect(weekStart(MONDAY - 1)).toBe(day(1));
     });
 
-    it("numbers weeks as ISO does", () => {
+    it("are numbered as ISO does", () => {
         expect(isoWeek(MONDAY)).toBe(38);
         expect(isoWeek(new Date(2026, 0, 1).getTime())).toBe(1);
         expect(isoWeek(new Date(2027, 0, 1).getTime())).toBe(53);
     });
 
-    it("takes the last value of each finished week, labelled with the week before, whose figure it is", () => {
+    it("are found by number, the newest one, across the turn of the year", () => {
+        expect(startOfWeek(37, NOW)).toBe(day(1));
+        expect(startOfWeek(53, new Date(2027, 0, 6).getTime())).toBe(new Date(2026, 11, 28).getTime());
+        expect(startOfWeek(54, NOW)).toBeUndefined();
+    });
+});
+
+describe("the trend", () => {
+    it("takes the last value of each finished week, as the figure of the week before", () => {
         const rows = [
             { start: day(2), mean: 4 },
             { start: day(1), mean: 4 },
             { start: day(1, 2), mean: 5 },
             { start: day(1, 3), mean: null },
+            // The week still running may not have its figure yet.
+            { start: day(0, 1), mean: 6 },
         ];
-        expect(weeklyPoints(rows, 12, NOW)).toEqual([
-            { week: 35, value: 4 },
-            { week: 36, value: 5 },
+        expect(weeklyPoints(rows, NOW)).toEqual([
+            { start: day(3), value: 4 },
+            { start: day(2), value: 5 },
         ]);
     });
 
-    it("leaves out the week still running, whose figure may not be in the statistics yet", () => {
-        const rows = [
-            { start: day(1), mean: 4 },
-            { start: day(0, 1), mean: 6 },
-        ];
-        expect(weeklyPoints(rows, 12, NOW)).toEqual([{ week: 36, value: 4 }]);
+    it("keeps its Mondays across a clock change", () => {
+        // Clocks go forward on Sunday 29 March 2026.
+        const rows = [23, 30].map((date, index) => ({ start: new Date(2026, 2, date).getTime(), mean: index }));
+        expect(weeklyPoints(rows, NOW).map(({ start }) => new Date(start).getDate())).toEqual([16, 23]);
     });
 
-    it("keeps only the newest weeks asked for", () => {
-        const rows = [4, 3, 2, 1].map((weeks) => ({ start: day(weeks), mean: weeks }));
-        expect(weeklyPoints(rows, 2, NOW).map((point) => point.value)).toEqual([2, 1]);
+    it("counts a day on the same date for a viewer in another time zone", () => {
+        const rows = [{ start: day(1), mean: 4 }];
+        process.env.TZ = "America/New_York";
+        expect(weeklyPoints(rows, NOW).map(({ start }) => isoWeek(start))).toEqual([36]);
     });
 
-    it("labels the weeks right across the spring clock change", () => {
-        // Clocks go forward on Sunday 29 March 2026, between week 13 and week 14.
-        const rows = [16, 23, 30, 6].map((date, index) => ({ start: new Date(2026, index < 3 ? 2 : 3, date).getTime(), mean: index }));
-        const points = weeklyPoints(rows, 12, new Date(2026, 3, 15).getTime());
-        expect(points.map((point) => point.week)).toEqual([11, 12, 13, 14]);
-    });
-
-    it("puts Home Assistant's days in the right week for a viewer in another time zone", () => {
-        // Midnight on Monday in Helsinki is still Sunday in UTC.
-        const rows = [{ start: "2026-09-06T21:00:00+00:00", mean: 3 }];
-        process.env.TZ = "UTC";
-        expect(weeklyPoints(rows, 12, Date.parse("2026-09-16T12:00:00Z"))).toEqual([{ week: 36, value: 3 }]);
-    });
-
-    it("steps back whole weeks by the calendar", () => {
-        // From after the clock change to before it, still Monday at midnight.
-        expect(new Date(weeksBefore(new Date(2026, 3, 6).getTime(), 2)).getHours()).toBe(0);
-    });
-
-    it("adds the figure the sensor shows when it is newer than the last finished week's", () => {
+    it("ends in the figure the sensor shows, also when THL has corrected it", () => {
         const points = [
-            { week: 35, value: 4 },
-            { week: 36, value: 5 },
+            { start: day(3), value: 4 },
+            { start: day(2), value: 5 },
         ];
-        expect(withCurrent(points, 37, 7, 26)).toEqual([...points, { week: 37, value: 7 }]);
-        expect(withCurrent(points, 36, 5, 26)).toEqual(points);
-        expect(withCurrent(points, 37, 7, 2)).toEqual([points[1], { week: 37, value: 7 }]);
-        expect(withCurrent(points, undefined, 7, 26)).toEqual(points);
+        expect(withCurrent(points, day(1), 7)).toEqual([...points, { start: day(1), value: 7 }]);
+        expect(withCurrent(points, day(2), 6)).toEqual([points[0], { start: day(2), value: 6 }]);
     });
 
-    it("counts weeks across the turn of a year", () => {
-        expect(weeksAfter(2, 51)).toBe(4);
-        expect(weeksAfter(51, 2)).toBe(-4);
-        expect(weeksAfter(37, 37)).toBe(0);
-    });
-
-    it("leaves out a week THL published nothing in, which repeats the week before under the wrong name", () => {
-        // On the Monday of week 44 the sensor still shows week 41: week 43 kept week 41's figure and is named 42.
+    it("leaves out weeks after the one the sensor shows, which only repeat it", () => {
         const points = [
-            { week: 40, value: 120 },
-            { week: 41, value: 130 },
-            { week: 42, value: 130 },
+            { start: day(3), value: 4 },
+            { start: day(2), value: 4 },
         ];
-        expect(withCurrent(points, 41, 130, 26)).toEqual(points.slice(0, 2));
-        // Once THL catches up with week 43, week 42's real figure takes the place of the repeat.
-        expect(withCurrent(points.slice(0, 2), 43, 150, 26)).toEqual([...points.slice(0, 2), { week: 43, value: 150 }]);
+        expect(withCurrent(points, day(3), 4)).toEqual([{ start: day(3), value: 4 }]);
     });
 
-    it("asks Home Assistant for the daily statistics of the sensor, from six months of whole weeks back", async () => {
-        const callWS = vi.fn().mockResolvedValue({ "sensor.x": [{ start: new Date(day(1)).toISOString(), mean: 1 }] });
-        const hass = { states: {}, callWS } as unknown as HomeAssistant;
-
-        expect(await fetchTrend(hass, "sensor.x", 4, NOW)).toEqual([{ week: 36, value: 1 }]);
-        expect(callWS).toHaveBeenCalledWith({
-            type: "recorder/statistics_during_period",
-            start_time: new Date(day(4)).toISOString(),
-            statistic_ids: ["sensor.x"],
-            period: "day",
-            types: ["mean"],
-        });
+    it("has the same week a year ago, in a year of 52 weeks and of 53", () => {
+        const weekly = (end: number) => Array.from({ length: 54 }, (_, index) => ({ start: weeksBefore(end, 53 - index), value: index }));
+        expect(yearAgoOf(weekly(day(1)), day(1))).toBe(1);
+        const week10 = new Date(2027, 2, 8).getTime();
+        expect(isoWeek(week10)).toBe(10);
+        expect(yearAgoOf(weekly(week10), week10)).toBe(0);
+        // 2025 had no week 53.
+        const week53 = new Date(2026, 11, 28).getTime();
+        expect(yearAgoOf(weekly(week53), week53)).toBeUndefined();
     });
 
-    it("finds a week's figure a year ago in the finished week after it, and nothing when the statistics stop short", async () => {
-        // Week 37 of 2025 was shown during week 38, from Monday 15 September 2025.
-        const callWS = vi.fn().mockResolvedValue({
-            "sensor.x": [
-                { start: new Date(2025, 8, 9).getTime(), mean: 20 },
-                { start: new Date(2025, 8, 16).getTime(), mean: 24 },
-                { start: new Date(2025, 8, 23).getTime(), mean: 30 },
-            ],
-        });
-        const hass = { states: {}, callWS } as unknown as HomeAssistant;
-        expect(await fetchYearAgo(hass, "sensor.x", 37, NOW)).toBe(24);
-        expect(callWS.mock.calls[0][0]).toMatchObject({
-            start_time: new Date(day(57)).toISOString(),
-            end_time: new Date(day(50)).toISOString(),
-        });
-
-        callWS.mockResolvedValue({});
-        expect(await fetchYearAgo(hass, "sensor.x", 37, NOW)).toBeUndefined();
+    it("is fetched for every sensor at once, empty for one without statistics", async () => {
+        const callWS = vi.fn().mockResolvedValue({ "sensor.a": [{ start: day(1), mean: 4 }] });
+        const trends = await fetchTrends({ states: {}, callWS } as unknown as HomeAssistant, ["sensor.a", "sensor.b"], NOW);
+        expect(callWS).toHaveBeenCalledOnce();
+        expect(trends).toEqual({ "sensor.a": [{ start: day(2), value: 4 }], "sensor.b": [] });
     });
+});
 
-    it("finds a week's figure a year ago when THL is three weeks late, across a year of 53 weeks", async () => {
-        // In week 41 of 2027 the sensor still shows week 37. Week 37 of 2026 was shown from Monday 14 September 2026,
-        // 56 weeks back, as 2026 has 53 weeks.
-        const rows = [
-            { start: new Date(2026, 8, 7).getTime(), mean: 20 },
-            { start: new Date(2026, 8, 14).getTime(), mean: 24 },
-            { start: new Date(2026, 8, 21).getTime(), mean: 30 },
-        ];
-        // Only the rows in the period asked for, as Home Assistant gives them.
-        const callWS = vi.fn(async ({ start_time, end_time }: { start_time: string; end_time: string }) => ({
-            "sensor.x": rows.filter((row) => row.start >= Date.parse(start_time) && row.start < Date.parse(end_time)),
-        }));
-        const hass = { states: {}, callWS } as unknown as HomeAssistant;
-        expect(await fetchYearAgo(hass, "sensor.x", 37, new Date(2027, 9, 13, 12).getTime())).toBe(24);
-    });
-
-    it("is empty without Home Assistant’s websocket", async () => {
-        expect(await fetchTrend({ states: {} }, "sensor.x", 4)).toEqual([]);
+describe("the scale's top", () => {
+    it("is a round number no lower than the highest value", () => {
+        expect([0, 0.012, 0.3, 1, 5.1, 22.5, 430].map(niceTop)).toEqual([1, 0.02, 0.4, 1, 6, 25, 500]);
     });
 });

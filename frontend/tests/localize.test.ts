@@ -6,7 +6,11 @@ import { translate } from "../src/localize/localize";
 
 describe("texts", () => {
     it("have the same keys in every language", () => {
-        expect(Object.keys(fi).sort()).toEqual(Object.keys(en).sort());
+        const keys = (table: object): string[] =>
+            Object.entries(table).flatMap(([key, value]) =>
+                typeof value === "object" ? keys(value).map((inner) => `${key}.${inner}`) : [key],
+            );
+        expect(keys(fi).sort()).toEqual(keys(en).sort());
     });
 
     it("are in the viewer’s language", () => {
@@ -15,10 +19,10 @@ describe("texts", () => {
     });
 
     it("take the language without its region", () => {
-        expect(translate("fi-FI", "last_week")).toBe("Viime viikko");
-        expect(translate("en_GB", "last_week")).toBe("Last week");
-        expect(translate("fi_FI", "last_week")).toBe("Viime viikko");
-        expect(translate("xx-YY", "last_week")).toBe("Last week");
+        expect(translate("fi-FI", "year_ago")).toBe("Vuosi sitten");
+        expect(translate("en_GB", "year_ago")).toBe("A year ago");
+        expect(translate("fi_FI", "year_ago")).toBe("Vuosi sitten");
+        expect(translate("xx-YY", "year_ago")).toBe("A year ago");
     });
 
     it("fall back to English for a language that has no translation", () => {

@@ -1,15 +1,21 @@
 /**
  * The trend of an area, from the statistics the thl integration keeps for the area's sensor.
  *
- * A week's figure is published during the week after it, so a sensor changes in
- * the middle of a week. Averaging a week would mix two figures; the last value of
- * each week is the newest figure that week had, and it is the figure of the week before.
+ * A week's figure is published during the week after it, so a sensor changes in the middle of a week. Averaging a week
+ * would mix two figures; the last value of each week is the newest figure that week had, and it is the figure of the
+ * week before.
  */
 import type { HomeAssistant } from "./hass";
 
+/** The trend covers a year and the same week a year ago, whichever of 52 and 53 weeks the year has. */
+export const TREND_WEEKS = 54;
+
+/** THL may be up to three weeks late, and a figure is shown the week after its own. */
+const LATE_WEEKS = 4;
+
 export interface TrendPoint {
-    /** The ISO week the figure is from. */
-    week: number;
+    /** The Monday of the week the figure is from, at midnight in the viewer's time. */
+    start: number;
     value: number;
 }
 
@@ -32,29 +38,42 @@ export function weekStart(moment: number): number {
     return date.getTime();
 }
 
-/** The same moment some weeks earlier, by the calendar, so a clock change in between doesn't move it off its day. */
-export function weeksBefore(moment: number, weeks: number): number {
+/** The same moment some days later, by the calendar, so a clock change in between doesn't move it off its hour. */
+export function daysAfter(moment: number, days: number): number {
     const date = new Date(moment);
-    date.setDate(date.getDate() - 7 * weeks);
+    date.setDate(date.getDate() + days);
     return date.getTime();
+}
+
+/** The same moment some weeks earlier, by the calendar. */
+export function weeksBefore(moment: number, weeks: number): number {
+    return daysAfter(moment, -7 * weeks);
 }
 
 /** The ISO week number of a moment, in the viewer's time. */
 export function isoWeek(moment: number): number {
-    const date = new Date(moment);
-    date.setHours(0, 0, 0, 0);
     // The Thursday of the week decides its year, and so its number.
-    date.setDate(date.getDate() + 3 - ((date.getDay() + 6) % 7));
-    const firstThursday = new Date(date.getFullYear(), 0, 4);
-    firstThursday.setDate(firstThursday.getDate() + 3 - ((firstThursday.getDay() + 6) % 7));
-    return 1 + Math.round((date.getTime() - firstThursday.getTime()) / (7 * 24 * 60 * 60 * 1000));
+    const thursday = new Date(daysAfter(weekStart(moment), 3));
+    const firstThursday = new Date(daysAfter(weekStart(new Date(thursday.getFullYear(), 0, 4).getTime()), 3));
+    return 1 + Math.round((thursday.getTime() - firstThursday.getTime()) / (7 * 24 * 60 * 60 * 1000));
+}
+
+/** The Monday of the newest week with that number, which the sensor gives without its year. */
+export function startOfWeek(week: number, now: number = Date.now()): number | undefined {
+    for (let back = 0; back <= 52; back += 1) {
+        const start = weeksBefore(weekStart(now), back);
+        if (isoWeek(start) === week) {
+            return start;
+        }
+    }
+    return undefined;
 }
 
 /**
- * The last value of each finished week, oldest first, for the given number of newest weeks, each labelled with the
- * week its figure is from. The week still running is left out: its figure may not be in the statistics yet.
+ * The last value of each finished week, oldest first, each with the week its figure is from. The week still running is
+ * left out: its figure may not be in the statistics yet.
  */
-export function weeklyPoints(rows: StatisticRow[], weeks: number, now: number = Date.now()): TrendPoint[] {
+export function weeklyPoints(rows: StatisticRow[], now: number = Date.now()): TrendPoint[] {
     const running = weekStart(now);
     const byWeek = new Map<number, number>();
     for (const row of rows) {
@@ -65,78 +84,57 @@ export function weeklyPoints(rows: StatisticRow[], weeks: number, now: number = 
         const week = weekStart(start + HALF_DAY);
         // The rows come oldest first, so a later row of the same week replaces an earlier one.
         if (week < running) {
-            byWeek.set(week, row.mean);
+            byWeek.set(weeksBefore(week, 1), row.mean);
         }
     }
-    return [...byWeek.entries()]
-        .sort(([a], [b]) => a - b)
-        .slice(-weeks)
-        .map(([week, value]) => ({ week: isoWeek(weeksBefore(week, 1)), value }));
-}
-
-/** How many weeks `week` is after `other`, across the turn of a year: negative when it is before. */
-export function weeksAfter(week: number, other: number): number {
-    const ahead = (((week - other) % 53) + 53) % 53;
-    return ahead > 26 ? ahead - 53 : ahead;
+    return [...byWeek.entries()].sort(([a], [b]) => a - b).map(([start, value]) => ({ start, value }));
 }
 
 /**
- * The trend with the figure the sensor shows now added at the end, when it is newer than the last finished week's.
- * A figure published this week is not in last week's statistics.
+ * The trend ending in the week the sensor shows, with the figure it shows now. A figure published this week is not in
+ * the finished weeks' statistics yet.
  *
  * A finished week is named by the week before it, which is wrong when THL published nothing that week: it kept the
- * figure of a week earlier. Such points, named after the week the sensor shows, are left out, as they repeat it.
+ * figure of a week earlier. Such points, after the week the sensor shows, are left out, as they repeat it.
  */
-export function withCurrent(points: TrendPoint[], week: number | undefined, value: number | undefined, weeks: number): TrendPoint[] {
-    if (week === undefined) {
+export function withCurrent(points: TrendPoint[], shown: number | undefined, value: number | undefined): TrendPoint[] {
+    if (shown === undefined) {
         return points;
     }
-    const known = points.filter((point) => weeksAfter(point.week, week) <= 0);
-    if (value === undefined || known.at(-1)?.week === week) {
-        return known;
-    }
-    return [...known, { week, value }].slice(-weeks);
+    const earliest = weeksBefore(shown, TREND_WEEKS - 1);
+    const known = points.filter((point) => point.start >= earliest && (value === undefined ? point.start <= shown : point.start < shown));
+    return value === undefined ? known : [...known, { start: shown, value }];
 }
 
-/**
- * The figure of a week a year ago: the week a year back whose finished statistics carry that week's figure. Nothing
- * when Home Assistant's statistics don't reach that far, as for a sensor that hasn't been given a year of its past.
- */
-export async function fetchYearAgo(
-    hass: HomeAssistant,
-    statisticId: string,
-    week: number,
-    now: number = Date.now(),
-): Promise<number | undefined> {
-    if (!hass.callWS) {
+/** The figure of the same week a year ago, by its number, when the trend reaches that far. */
+export function yearAgoOf(points: TrendPoint[], shown: number | undefined): number | undefined {
+    if (shown === undefined) {
         return undefined;
     }
-    // A year is 52 or 53 weeks, the figure is shown the week after its own, and THL may be up to three weeks late, so the
-    // weeks around it are asked for.
-    const end = weeksBefore(weekStart(now), 50);
-    const result = await hass.callWS<Record<string, StatisticRow[]>>({
-        type: "recorder/statistics_during_period",
-        start_time: new Date(weeksBefore(weekStart(now), 57)).toISOString(),
-        end_time: new Date(end).toISOString(),
-        statistic_ids: [statisticId],
-        period: "day",
-        types: ["mean"],
-    });
-    return weeklyPoints(result[statisticId] ?? [], 7, end).find((point) => point.week === week)?.value;
+    const week = isoWeek(shown);
+    const recent = weeksBefore(shown, 50);
+    return points.find((point) => point.start < recent && isoWeek(point.start) === week)?.value;
 }
 
-/** Fetches the finished weeks of one sensor's trend. Nothing when Home Assistant has no statistics for it. */
-export async function fetchTrend(hass: HomeAssistant, statisticId: string, weeks: number, now: number = Date.now()): Promise<TrendPoint[]> {
-    if (!hass.callWS) {
-        return [];
+/** Fetches the finished weeks of several sensors at once. A sensor without statistics has no points. */
+export async function fetchTrends(hass: HomeAssistant, ids: string[], now: number = Date.now()): Promise<Record<string, TrendPoint[]>> {
+    const result =
+        (await hass.callWS?.<Record<string, StatisticRow[] | undefined>>({
+            type: "recorder/statistics_during_period",
+            start_time: new Date(weeksBefore(weekStart(now), TREND_WEEKS + LATE_WEEKS)).toISOString(),
+            statistic_ids: ids,
+            period: "day",
+            types: ["mean"],
+        })) ?? {};
+    return Object.fromEntries(ids.map((id) => [id, weeklyPoints(result[id] ?? [], now)]));
+}
+
+/** The scale's top: the least of 1, 2, 2.5, 4, 5, 6, 8 and 10 times a power of ten that holds the value. */
+export function niceTop(value: number): number {
+    if (!(value > 0)) {
+        return 1;
     }
-    const start = new Date(weeksBefore(weekStart(now), weeks)).toISOString();
-    const result = await hass.callWS<Record<string, StatisticRow[]>>({
-        type: "recorder/statistics_during_period",
-        start_time: start,
-        statistic_ids: [statisticId],
-        period: "day",
-        types: ["mean"],
-    });
-    return weeklyPoints(result[statisticId] ?? [], weeks, now);
+    const power = 10 ** Math.floor(Math.log10(value));
+    const step = [1, 2, 2.5, 4, 5, 6, 8, 10].find((candidate) => candidate * power >= value * (1 - 1e-9)) ?? 10;
+    return Number((step * power).toPrecision(3));
 }
