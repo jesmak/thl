@@ -19,6 +19,11 @@ export function entitiesOf(config: Partial<ThlCardConfig>): string[] {
     return [config.entity ?? []].flat().filter(Boolean);
 }
 
+/** One sensor or a list of them. None at all is valid, as the card then asks for one. */
+export function validEntity(entity: unknown): boolean {
+    return [entity ?? []].flat().every((id) => typeof id === "string");
+}
+
 /** The list has a row for each disease under its header. */
 export function rowsOf(config: Partial<ThlCardConfig>): number {
     const count = entitiesOf(config).length;

@@ -80,6 +80,21 @@ describe("the visual editor", () => {
         ]);
     });
 
+    it("offers the icon's colour only where there is an icon to colour", async () => {
+        const names = async (config: Partial<ThlCardConfig>) => (await editor(config)).form.schema.map(({ name }) => name);
+        expect(await names({})).not.toContain("icon_color");
+        expect(await names({ icon: "mdi:virus" })).toContain("icon_color");
+        expect(await names({ icon: "mdi:virus", layout: "list" })).not.toContain("icon_color");
+    });
+
+    it("writes the icon's colour only once it is switched off", async () => {
+        const { form, sent } = await editor({ icon: "mdi:virus" });
+        expect(form.data.icon_color).toBe(true);
+        change(form, { icon_color: false });
+        change(form, { icon_color: true });
+        expect(sent.map(({ icon_color }) => icon_color)).toEqual([false, undefined]);
+    });
+
     it("says what an empty title shows in each layout", async () => {
         const helper = async (config: Partial<ThlCardConfig>) => (await editor(config)).form.computeHelper({ name: "title" });
         expect(await helper({})).toContain("taudin nimi");

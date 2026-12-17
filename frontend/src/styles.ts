@@ -1,6 +1,6 @@
 import { css, unsafeCSS } from "lit";
 
-import { lookDialog, lookHeader, lookPills, lookPlot, lookTip } from "./look";
+import { lookDialog, lookHeader, lookMessage, lookPills, lookPlot, lookTip } from "./look";
 import { MAP_HEIGHT, MAP_WIDTH } from "./map/counties";
 import { sideScrollStyles } from "./side-scroll";
 import { INSET_VIEW_BOX } from "./map/labels";
@@ -13,6 +13,7 @@ export const styles = [
     lookPlot,
     lookTip,
     lookDialog,
+    lookMessage,
     sideScrollStyles,
     css`
         :host {
@@ -111,6 +112,7 @@ export const styles = [
         /* ---- The header ---- */
 
         .look-sub {
+            min-height: 16px;
             overflow: hidden;
             white-space: nowrap;
             text-overflow: ellipsis;
@@ -121,6 +123,15 @@ export const styles = [
             flex: 1 1 auto;
             margin: 0;
             padding: 0;
+        }
+
+        /*
+         * The colour fills the disc, and the icon is in the colour of the map's numbers. The shared tint would leave the
+         * faint steps with 1.2 times the contrast of their own ground.
+         */
+        .look-disc.filled {
+            background: var(--fill);
+            color: var(--on);
         }
 
         .look-sub b {
@@ -600,6 +611,10 @@ export const styles = [
         .row + .row {
             border-top: 1px solid var(--divider-color);
         }
+        /* A list of one disease is 6 px short of the row's two lines, which the gap over it gives. */
+        .row:only-child {
+            margin-top: -6px;
+        }
         /* The lit area, 4 px past the row's texts and 2 px off the rules. */
         .row::after {
             content: "";
@@ -677,22 +692,12 @@ export const styles = [
             color: var(--secondary-text-color);
         }
 
-        .row-message,
-        .message {
-            font-size: 13px;
-            line-height: 18px;
-            color: var(--secondary-text-color);
+        /* Why a disease has no figures, with the button for its ID right after the words. */
+        .texts.trouble {
+            flex: 0 1 auto;
         }
-
-        /* In the middle of the whole card, whatever else it shows, whose buttons stay under the pointer. */
-        .message {
-            position: absolute;
-            inset: 0;
-            display: grid;
-            place-content: center;
-            padding: var(--pad);
-            text-align: center;
-            pointer-events: none;
+        .texts.trouble + .look-ids-button {
+            color: var(--secondary-text-color);
         }
 
         /* ---- The whole card over the list ---- */
@@ -722,7 +727,7 @@ export const styles = [
                 background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
             }
             .tile[role="button"]:hover,
-            .row:hover::after {
+            button.row:hover::after {
                 background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
             }
         }

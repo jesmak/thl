@@ -1,13 +1,17 @@
 {
     "name": "THL statistics",
     "description": "THL's disease statistics from Finland",
-    "invalid_configuration": "Set the entity of a disease from the thl integration.",
+    "invalid_configuration": "Invalid configuration",
     "invalid_layout": "Invalid layout. layout must be full or list.",
     "invalid_color_by": "Invalid colouring. color_by must be level or change.",
     "invalid_map_rows": "Invalid map height. map_rows must be a whole number from 4 to 10.",
     "removed_option": "There is no option {option} any more. Remove it from the card's configuration. The map's height is set in rows with map_rows.",
-    "entity_not_found": "There is no entity {entity}.",
-    "unavailable": "The disease numbers aren't available.",
+    "no_entity": "Select a disease in the card's settings",
+    "missing": "Sensor not found",
+    "missing_several": "Sensors not found",
+    "wrong": "The selected sensor is not a THL sensor for the whole country",
+    "wrong_several": "The selected sensors are not THL sensors for the whole country",
+    "unavailable": "The disease numbers are not available right now",
     "whole_country": "Whole country",
     "week": "Week {week}",
     "week_days": "Week {week}, {days}",
@@ -31,6 +35,8 @@
         "title_helper": "Left empty, the title shown is the disease's name. If a space is set as its content, the area and the week take the title's place.",
         "title_list_helper": "Left empty, the title shown is the area's name. If a space is set as its content, the area and the week take the title's place.",
         "icon": "Icon",
+        "icon_color": "Colour the icon by state",
+        "icon_color_helper": "The icon takes the chosen county's colour on the map",
         "entity": "Diseases or flu-like illness visits",
         "entity_helper": "The whole country's sensor of a disease, or of the flu-like illness visits, provided by the thl integration. If you add several to the card, you can switch between them with the buttons at the top of the card.",
         "entity_list_helper": "The whole country's sensors of diseases, or of the flu-like illness visits, provided by the thl integration. Each is shown on a row of its own.",
@@ -46,10 +52,6 @@
         "show_inset": "Capital region inset",
         "show_trend": "Trend over a year",
         "map_rows": "Height of the map, in rows",
-        "map_rows_helper": "Rows mean the rows of a sections view",
-        "interactions": "Interactions",
-        "tap_action": "Tap",
-        "hold_action": "Hold",
-        "double_tap_action": "Double tap"
+        "map_rows_helper": "Rows mean the rows of a sections view"
     }
 }

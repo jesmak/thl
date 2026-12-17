@@ -36,6 +36,9 @@
       "single_instance_allowed": "THL disease statistics has already been added. Add further diseases to it.",
       "cannot_connect": "THL couldn't be reached. Try again in a moment.",
       "reconfigure_successful": "Language saved."
+    },
+    "create_entry": {
+      "default": "The THL card's resource has now been added. Refresh your browser to make the card usable and visible in the card picker."
     }
   },
   "config_subentries": {

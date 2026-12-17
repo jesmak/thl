@@ -1,4 +1,4 @@
-import type { ActionConfig, LovelaceCardConfig } from "./hass";
+import type { LovelaceCardConfig } from "./hass";
 
 /** `level` compares each county with the whole country; `change` with its own week before. */
 export type ColorBy = "level" | "change";
@@ -15,19 +15,15 @@ export const PARTS: Part[] = ["show_key", "show_inset", "show_trend"];
 /** The map's height in a sections view's rows. */
 export const MAP_ROWS = { least: 4, most: 10, preferred: 5 };
 
-export interface ActionsConfig {
-    tap_action?: ActionConfig;
-    hold_action?: ActionConfig;
-    double_tap_action?: ActionConfig;
-}
-
-export interface ThlCardConfig extends LovelaceCardConfig, ActionsConfig, Partial<Record<Part, boolean>> {
+export interface ThlCardConfig extends LovelaceCardConfig, Partial<Record<Part, boolean>> {
     /** The whole country's sensor of a disease, or several: buttons over the map, or the rows of the list. */
     entity: string | string[];
     layout?: Layout;
     /** Left out, the disease, or in the list the area. Only spaces is no title. */
     title?: string;
     icon?: string;
+    /** Whether the icon takes the chosen area's colour on the map. The list has no one colour for it. */
+    icon_color?: boolean;
     /** How the counties are coloured. Left out, by level. */
     color_by?: ColorBy;
     /** The area_id of a county chosen whenever the card loads. Left out, the whole country. */

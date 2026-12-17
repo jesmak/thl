@@ -31,7 +31,7 @@ describe("texts", () => {
     });
 
     it("fill in what the text asks for", () => {
-        expect(translate("en", "entity_not_found", { entity: "sensor.thl_influenssa" })).toBe("There is no entity sensor.thl_influenssa.");
+        expect(translate("en", "week", { week: "37" })).toBe("Week 37");
     });
 
     it("give back the key when there is no such text", () => {

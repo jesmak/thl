@@ -97,7 +97,8 @@ describe("the configuration", () => {
     it("is refused with what is wrong in it", () => {
         const element = document.createElement("thl-card") as ThlCard;
         const set = (config: object) => () => element.setConfig({ type: "custom:thl-card", entity: FLU, ...config });
-        expect(set({ entity: [] })).toThrow();
+        expect(set({ entity: 5 })).toThrow("Invalid configuration");
+        expect(set({ entity: [FLU, { entity: VISITS }] })).toThrow("Invalid configuration");
         expect(set({ map_width: 300 })).toThrow(/map_width/);
         expect(set({ layout: "line" })).toThrow(/layout/);
         expect(set({ color_by: "cases" })).toThrow(/color_by/);
@@ -105,7 +106,14 @@ describe("the configuration", () => {
     });
 
     it("decides the card's rows alone", async () => {
-        expect((await card()).getGridOptions()).toEqual({ columns: 12, min_columns: 9, rows: 9, min_rows: 9, max_rows: 9 });
+        expect((await card()).getGridOptions()).toEqual({
+            columns: 12,
+            min_columns: 9,
+            max_columns: 12,
+            rows: 9,
+            min_rows: 9,
+            max_rows: 9,
+        });
     });
 });
 
@@ -290,23 +298,145 @@ describe("the full layout", () => {
         const state = hass();
         state.states["sensor.gone"] = { entity_id: "sensor.gone", state: "unavailable", attributes: { friendly_name: "THL Norovirus" } };
         const element = await card({ entity: ["sensor.gone", FLU] }, state);
-        expect(textOf(find(element, ".message"))).toBe("Tautien lukumäärät eivät ole saatavilla.");
+        expect(textOf(find(element, ".look-message-words"))).toBe("Tautien lukumäärät eivät ole juuri nyt saatavilla");
+        expect(textOf(find(element, ".look-title"))).toBe("Norovirus");
         all(element, ".look-pill")[1].click();
         await settle(element);
         expect(textOf(find(element, ".look-title"))).toBe("Influenssa");
     });
 
-    it("gives a tile's tap to Home Assistant with the area's own sensor", async () => {
+    it("opens the area's own sensor from a tile, by a click and by the keyboard", async () => {
         const element = await card({ default_area: "lapin_hyvinvointialue" });
-        const actions: unknown[] = [];
-        element.addEventListener("hass-action", (event) => actions.push((event as CustomEvent).detail));
+        const opened: unknown[] = [];
+        element.addEventListener("hass-more-info", (event) => opened.push((event as CustomEvent<{ entityId: string }>).detail.entityId));
         all(element, ".tile").forEach((tile) => tile.click());
-        expect(actions).toEqual(
-            ["_incidence", "", "_incidence"].map((kind) => ({
-                action: "tap",
-                config: expect.objectContaining({ entity: `${FLU}_lapin_hyvinvointialue${kind}` }) as unknown,
-            })),
-        );
+        all(element, ".tile")[1].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+        const id = `${FLU}_lapin_hyvinvointialue`;
+        expect(opened).toEqual([`${id}_incidence`, id, `${id}_incidence`, id]);
+    });
+});
+
+describe("the icon", () => {
+    const disc = async (config: Partial<ThlCardConfig>) => find(await card({ icon: "mdi:virus", ...config }), ".look-disc")?.classList;
+    const lapland = { default_area: "lapin_hyvinvointialue" };
+
+    it("takes the chosen county's colour on the map", async () => {
+        expect([...((await disc(lapland)) ?? [])]).toEqual(["look-disc", "filled", "high2"]);
+    });
+
+    it("follows the county once another is chosen", async () => {
+        const element = await card({ icon: "mdi:virus", ...lapland });
+        county(element, "kainuun_hyvinvointialue")?.dispatchEvent(new Event("click"));
+        await settle(element);
+        expect(find(element, ".look-disc")?.classList).toContain("none");
+    });
+
+    it("is plain for the whole country by level, which has nothing to be compared with, and coloured by its change", async () => {
+        expect([...((await disc({})) ?? [])]).toEqual(["look-disc"]);
+        expect([...((await disc({ color_by: "change" })) ?? [])]).toEqual(["look-disc", "filled", "low"]);
+    });
+
+    it("is plain with its colour switched off, and in the list, whose diseases each have their own", async () => {
+        expect([...((await disc({ ...lapland, icon_color: false })) ?? [])]).toEqual(["look-disc"]);
+        expect([...((await disc({ ...lapland, layout: "list" })) ?? [])]).toEqual(["look-disc"]);
+    });
+});
+
+describe("a problem", () => {
+    const COUNTY = "sensor.flu_county";
+    const broken = () => {
+        const state = hass();
+        state.states["sensor.away"] = { entity_id: "sensor.away", state: "unavailable", attributes: { friendly_name: "THL Norovirus" } };
+        state.states["sensor.started"] = { entity_id: "sensor.started", state: "unknown", attributes: { values: [] } };
+        state.states[COUNTY] = { entity_id: COUNTY, state: "3", attributes: { friendly_name: "THL Influenssa Lapin hyvinvointialue" } };
+        return state;
+    };
+    const said = async (config: Partial<ThlCardConfig>) => {
+        const element = await card(config, broken());
+        return {
+            text: textOf(find(element, ".look-message-words")),
+            icon: find(element, ".look-message > ha-icon")?.getAttribute("icon"),
+            ids: all(element, ".look-message .look-ids div").map(textOf),
+            header: find(element, ".look-header"),
+            rows: all(element, ".row").length,
+            pills: all(element, ".look-pill").length,
+        };
+    };
+
+    it("is told by its kind, in both layouts, with the IDs behind the button alone", async () => {
+        for (const layout of ["full", "list"] as const) {
+            const none = { header: undefined, rows: 0, pills: 0 };
+            expect(await said({ layout, entity: "" })).toEqual({
+                ...none,
+                text: "Valitse tauti kortin asetuksista",
+                icon: "mdi:cog-outline",
+                ids: [],
+            });
+            expect(await said({ layout, entity: "sensor.gone" })).toEqual({
+                ...none,
+                text: "Anturia ei löydy",
+                icon: "mdi:help-circle-outline",
+                ids: ["sensor.gone"],
+            });
+            expect((await said({ layout, entity: ["sensor.gone", "sensor.lost"] })).text).toBe("Antureita ei löydy");
+            expect(await said({ layout, entity: COUNTY })).toEqual({
+                ...none,
+                text: "Valittu anturi ei ole THL:n koko maan anturi",
+                icon: "mdi:help-circle-outline",
+                ids: [COUNTY],
+            });
+            expect(await said({ layout, entity: ["sensor.away", "sensor.started"] })).toEqual({
+                ...none,
+                text: "Tautien lukumäärät eivät ole juuri nyt saatavilla",
+                icon: "mdi:cloud-off-outline",
+                ids: [],
+            });
+        }
+    });
+
+    it("leaves in the header only the icon and the title of the settings, the icon without a colour", async () => {
+        const { header } = await said({ entity: "sensor.gone", icon: "mdi:virus", title: "Taudit", default_area: "lapin_hyvinvointialue" });
+        expect(textOf(header)).toBe("Taudit");
+        expect(header?.querySelector(".look-disc")?.classList).not.toContain("filled");
+        expect(textOf((await said({ entity: "sensor.gone", icon: "mdi:virus", title: " " })).header)).toBe("");
+    });
+
+    it("is beside its icon only under a header in a list of one disease, which has no height for more", async () => {
+        const beside = async (config: Partial<ThlCardConfig>) =>
+            find(await card({ entity: "sensor.gone", ...config }, broken()), ".look-message")?.classList.contains("look-beside");
+        expect(await beside({ layout: "list", title: "Taudit" })).toBe(true);
+        expect(await beside({ layout: "list", title: "Taudit", entity: "" })).toBe(true);
+        expect(await beside({ layout: "list" })).toBe(false);
+        expect(await beside({ layout: "list", title: "Taudit", entity: ["sensor.gone", "sensor.lost"] })).toBe(false);
+        expect(await beside({ title: "Taudit" })).toBe(false);
+    });
+
+    it("of one sensor among several leaves the others to choose, with the buttons where they were", async () => {
+        const element = await card({ entity: ["sensor.gone", FLU] }, broken());
+        expect(all(element, ".look-pill").map(textOf)).toEqual(["Anturia ei löydy", "Influenssa"]);
+        expect(textOf(find(element, ".look-message-words"))).toBe("Anturia ei löydy");
+        expect(find(element, ".heading > .look-sub")).toBeDefined();
+        all(element, ".look-pill")[1].click();
+        await settle(element);
+        expect(find(element, ".look-message")).toBeUndefined();
+        expect(all(element, ".tile")).toHaveLength(3);
+    });
+
+    it("of some diseases in the list is on their rows, which don't open", async () => {
+        const element = await card({ layout: "list", entity: [FLU, "sensor.gone", "sensor.away", COUNTY] }, broken());
+        const rows = all(element, ".row");
+        expect(rows.map((row) => [row.localName, ...[...row.querySelectorAll(".texts > span")].map(textOf)])).toEqual([
+            ["button", "Influenssa", "Tapaukset 170 · −15 %"],
+            ["div", "Anturia ei löydy"],
+            ["div", "Norovirus", "Tautien lukumäärät eivät ole juuri nyt saatavilla"],
+            ["div", "Influenssa Lapin hyvinvointialue", "Valittu anturi ei ole THL:n koko maan anturi"],
+        ]);
+        expect(rows.map((row) => textOf(row.querySelector(".look-ids") ?? undefined))).toEqual([
+            undefined,
+            "sensor.gone",
+            undefined,
+            COUNTY,
+        ]);
     });
 });
 
@@ -319,7 +449,7 @@ describe("the list", () => {
         expect(all(element, ".row").map(textOf)).toEqual([
             "Influenssa Tapaukset 170 · −15 % 3 / 100 000",
             "Influenssankaltaiset käynnit Käynnit 220 · +20 % · Viikko 36 0,012 % käynneistä",
-            "Entiteettiä sensor.missing ei ole.",
+            "Anturia ei löydy sensor.missing",
         ]);
     });
 
@@ -352,5 +482,39 @@ describe("the list", () => {
         await settle(element);
         await settle(inner);
         expect(tiles(inner)[1]).toBe("Tapaukset 99 −42 %");
+    });
+
+    const opened = async (state = hass()) => {
+        const element = await card(config, state);
+        const dialog = find(element, "dialog") as HTMLDialogElement;
+        dialog.showModal = () => dialog.setAttribute("open", "");
+        all(element, ".row")[0].click();
+        const inner = dialog.querySelector("thl-card") as ThlCard;
+        await settle(inner);
+        return { element, dialog, inner };
+    };
+
+    it("is dimmed itself under the dialog, which is inside the card", async () => {
+        const { dialog } = await opened();
+        expect(dialog.closest("ha-card")?.classList).toContain("look-dims");
+        expect(find(await card(), "ha-card")?.classList).not.toContain("look-dims");
+    });
+
+    it("closes the dialog as it leaves the page", async () => {
+        const { element, dialog } = await opened();
+        element.remove();
+        expect(dialog.open).toBe(false);
+    });
+
+    it("leaves the dialog its button when the sensor goes missing under it", async () => {
+        const state = hass();
+        const { element, dialog, inner } = await opened(state);
+        element.hass = { ...state, states: {} };
+        await settle(element);
+        await settle(inner);
+        expect(find(element, "dialog")).toBe(dialog);
+        expect(textOf(find(inner, ".look-message-words"))).toBe("Anturia ei löydy");
+        find(inner, ".close")?.click();
+        expect(dialog.open).toBe(false);
     });
 });

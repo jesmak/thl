@@ -599,61 +599,6 @@ function r5(r6) {
 // node_modules/lit-html/directives/if-defined.js
 var o6 = (o7) => o7 ?? A;
 
-// src/actions.ts
-var HOLD_MS = 500;
-var DOUBLE_TAP_MS = 250;
-function hasAction(action) {
-  return action !== void 0 && action.action !== "none";
-}
-function isTappable(config) {
-  return config.tap_action === void 0 || hasAction(config.tap_action) || hasAction(config.hold_action) || hasAction(config.double_tap_action);
-}
-var GestureDetector = class {
-  constructor(config, fire) {
-    this.config = config;
-    this.fire = fire;
-    this.held = false;
-  }
-  pointerDown(event) {
-    this.held = false;
-    clearTimeout(this.holdTimer);
-    if (event.button === 0 && hasAction(this.config()?.hold_action)) {
-      this.holdTimer = setTimeout(() => {
-        this.held = true;
-        this.fire("hold");
-      }, HOLD_MS);
-    }
-  }
-  pointerUp() {
-    clearTimeout(this.holdTimer);
-  }
-  click() {
-    if (this.held) {
-      this.held = false;
-      return;
-    }
-    if (!hasAction(this.config()?.double_tap_action)) {
-      this.fire("tap");
-      return;
-    }
-    if (this.tapTimer !== void 0) {
-      clearTimeout(this.tapTimer);
-      this.tapTimer = void 0;
-      this.fire("double_tap");
-      return;
-    }
-    this.tapTimer = setTimeout(() => {
-      this.tapTimer = void 0;
-      this.fire("tap");
-    }, DOUBLE_TAP_MS);
-  }
-  dispose() {
-    clearTimeout(this.holdTimer);
-    clearTimeout(this.tapTimer);
-    this.tapTimer = void 0;
-  }
-};
-
 // src/const.ts
 var CARD_VERSION = "3.0.0";
 var WHOLE_COUNTRY = "finland";
@@ -726,10 +671,10 @@ function limitDigits(national) {
 }
 
 // src/editor-parts.ts
-function helperOf(text, name) {
+function helperOf(text, name, title = "") {
   const key = `editor.${name}_helper`;
   const helper = text(key);
-  return helper === key ? void 0 : helper;
+  return helper === key ? void 0 : helper.replace("{title}", () => title);
 }
 function dropdown(name, values, text) {
   return {
@@ -740,18 +685,6 @@ function dropdown(name, values, text) {
 }
 function layoutField(layouts, text) {
   return dropdown("layout", layouts, text);
-}
-function interactionsSection() {
-  return {
-    type: "expandable",
-    name: "interactions",
-    flatten: true,
-    schema: [
-      { name: "tap_action", selector: { ui_action: { default_action: "more-info" } } },
-      { name: "hold_action", selector: { ui_action: { default_action: "none" } } },
-      { name: "double_tap_action", selector: { ui_action: { default_action: "none" } } }
-    ]
-  };
 }
 function shownField(offered, label) {
   return {
@@ -790,13 +723,17 @@ var Typing = class {
 var en_default = {
   name: "THL statistics",
   description: "THL's disease statistics from Finland",
-  invalid_configuration: "Set the entity of a disease from the thl integration.",
+  invalid_configuration: "Invalid configuration",
   invalid_layout: "Invalid layout. layout must be full or list.",
   invalid_color_by: "Invalid colouring. color_by must be level or change.",
   invalid_map_rows: "Invalid map height. map_rows must be a whole number from 4 to 10.",
   removed_option: "There is no option {option} any more. Remove it from the card's configuration. The map's height is set in rows with map_rows.",
-  entity_not_found: "There is no entity {entity}.",
-  unavailable: "The disease numbers aren't available.",
+  no_entity: "Select a disease in the card's settings",
+  missing: "Sensor not found",
+  missing_several: "Sensors not found",
+  wrong: "The selected sensor is not a THL sensor for the whole country",
+  wrong_several: "The selected sensors are not THL sensors for the whole country",
+  unavailable: "The disease numbers are not available right now",
   whole_country: "Whole country",
   week: "Week {week}",
   week_days: "Week {week}, {days}",
@@ -820,6 +757,8 @@ var en_default = {
     title_helper: "Left empty, the title shown is the disease's name. If a space is set as its content, the area and the week take the title's place.",
     title_list_helper: "Left empty, the title shown is the area's name. If a space is set as its content, the area and the week take the title's place.",
     icon: "Icon",
+    icon_color: "Colour the icon by state",
+    icon_color_helper: "The icon takes the chosen county's colour on the map",
     entity: "Diseases or flu-like illness visits",
     entity_helper: "The whole country's sensor of a disease, or of the flu-like illness visits, provided by the thl integration. If you add several to the card, you can switch between them with the buttons at the top of the card.",
     entity_list_helper: "The whole country's sensors of diseases, or of the flu-like illness visits, provided by the thl integration. Each is shown on a row of its own.",
@@ -835,11 +774,7 @@ var en_default = {
     show_inset: "Capital region inset",
     show_trend: "Trend over a year",
     map_rows: "Height of the map, in rows",
-    map_rows_helper: "Rows mean the rows of a sections view",
-    interactions: "Interactions",
-    tap_action: "Tap",
-    hold_action: "Hold",
-    double_tap_action: "Double tap"
+    map_rows_helper: "Rows mean the rows of a sections view"
   }
 };
 
@@ -847,13 +782,17 @@ var en_default = {
 var fi_default = {
   name: "THL tautitilastot",
   description: "THL:n tautitilastot",
-  invalid_configuration: "Aseta entiteetiksi thl-integraation tauti.",
+  invalid_configuration: "Virheellinen konfiguraatio",
   invalid_layout: "Virheellinen asettelu. Asettelun (layout) on oltava full tai list.",
   invalid_color_by: "Virheellinen v\xE4ritys. V\xE4rityksen (color_by) on oltava level tai change.",
   invalid_map_rows: "Virheellinen kartan korkeus. Korkeuden (map_rows) on oltava kokonaisluku v\xE4lilt\xE4 4\u201310.",
   removed_option: "Asetusta {option} ei en\xE4\xE4 ole. Poista se kortin asetuksista. Kartan korkeus asetetaan rivein\xE4 asetuksella map_rows.",
-  entity_not_found: "Entiteetti\xE4 {entity} ei ole.",
-  unavailable: "Tautien lukum\xE4\xE4r\xE4t eiv\xE4t ole saatavilla.",
+  no_entity: "Valitse tauti kortin asetuksista",
+  missing: "Anturia ei l\xF6ydy",
+  missing_several: "Antureita ei l\xF6ydy",
+  wrong: "Valittu anturi ei ole THL:n koko maan anturi",
+  wrong_several: "Valitut anturit eiv\xE4t ole THL:n koko maan antureita",
+  unavailable: "Tautien lukum\xE4\xE4r\xE4t eiv\xE4t ole juuri nyt saatavilla",
   whole_country: "Koko maa",
   week: "Viikko {week}",
   week_days: "Viikko {week}, {days}",
@@ -877,9 +816,11 @@ var fi_default = {
     title_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 otsikkona n\xE4ytet\xE4\xE4n taudin nimi. Jos sis\xE4ll\xF6ksi asetetaan v\xE4lily\xF6nti, otsikon paikalla n\xE4ytet\xE4\xE4n alue ja viikko.",
     title_list_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 otsikkona n\xE4ytet\xE4\xE4n alueen nimi. Jos sis\xE4ll\xF6ksi asetetaan v\xE4lily\xF6nti, otsikon paikalla n\xE4ytet\xE4\xE4n alue ja viikko.",
     icon: "Kuvake",
+    icon_color: "V\xE4rit\xE4 kuvake tilan mukaan",
+    icon_color_helper: "Kuvake saa kartalta valitun hyvinvointialueen v\xE4rin",
     entity: "Taudit tai influenssankaltaiset k\xE4ynnit",
-    entity_helper: "thl-integraation tarjoama taudin tai influenssankaltaisten k\xE4yntien koko maan sensori. Jos kortille on lis\xE4tty useampia, voit vaihtaa niiden v\xE4lill\xE4 kortin yl\xE4osassa olevien painikkeiden avulla.",
-    entity_list_helper: "thl-integraation tarjoamat tautien tai influenssankaltaisten k\xE4yntien koko maan sensorit. Jokainen n\xE4ytet\xE4\xE4n omalla rivill\xE4\xE4n.",
+    entity_helper: "thl-integraation tarjoama taudin tai influenssankaltaisten k\xE4yntien koko maan anturi. Jos kortille on lis\xE4tty useampia, voit vaihtaa niiden v\xE4lill\xE4 kortin yl\xE4osassa olevien painikkeiden avulla.",
+    entity_list_helper: "thl-integraation tarjoamat tautien tai influenssankaltaisten k\xE4yntien koko maan anturit. Jokainen n\xE4ytet\xE4\xE4n omalla rivill\xE4\xE4n.",
     default_area: "Oletusalue",
     default_area_helper: "Valitaan aina, kun kortti latautuu. Sen uudelleen napsauttaminen n\xE4ytt\xE4\xE4 koko maan.",
     default_area_list_helper: "Alue, jonka luvut listassa n\xE4ytet\xE4\xE4n",
@@ -892,11 +833,7 @@ var fi_default = {
     show_inset: "P\xE4\xE4kaupunkiseudun suurennos",
     show_trend: "Trendi vuoden ajalta",
     map_rows: "Kartan korkeus rivein\xE4",
-    map_rows_helper: "Riveill\xE4 tarkoitetaan osiot-n\xE4kym\xE4n rivej\xE4",
-    interactions: "Toiminnot",
-    tap_action: "Napautus",
-    hold_action: "Pitk\xE4 painallus",
-    double_tap_action: "Kaksoisnapautus"
+    map_rows_helper: "Riveill\xE4 tarkoitetaan osiot-n\xE4kym\xE4n rivej\xE4"
   }
 };
 
@@ -1010,6 +947,9 @@ var TREND_ROWS = 2;
 function entitiesOf(config) {
   return [config.entity ?? []].flat().filter(Boolean);
 }
+function validEntity(entity) {
+  return [entity ?? []].flat().every((id) => typeof id === "string");
+}
 function rowsOf(config) {
   const count = entitiesOf(config).length;
   if (config.layout === "list") {
@@ -1029,7 +969,7 @@ function removedOption(config) {
 }
 
 // src/editor.ts
-var DEFAULTS = { layout: "full", color_by: "level", map_rows: MAP_ROWS.preferred };
+var DEFAULTS = { layout: "full", icon_color: true, color_by: "level", map_rows: MAP_ROWS.preferred };
 var LIST_HELPERS = ["title", "entity", "default_area"];
 function cardEntities(hass) {
   return Object.values(hass.states).filter((entity) => entity !== void 0 && entity.entity_id.startsWith("sensor.")).filter((entity) => Array.isArray(entity.attributes.values) && String(entity.attributes.attribution).includes("THL")).map((entity) => entity.entity_id).sort();
@@ -1068,6 +1008,8 @@ var ThlCardEditor = class extends i4 {
       layoutField(LAYOUTS, text),
       { name: "title", selector: { text: {} } },
       { name: "icon", selector: { icon: {} } },
+      // The list's diseases each have a colour of their own.
+      ...this.config.icon && this.config.layout !== "list" ? [{ name: "icon_color", selector: { boolean: {} } }] : [],
       {
         name: "entity",
         required: true,
@@ -1082,8 +1024,7 @@ var ThlCardEditor = class extends i4 {
       dropdown("color_by", COLOR_BY, text),
       // The list's rows open the whole card, so the whole card's settings are there in both layouts.
       shownField(PARTS, (part) => text(`editor.${part}`)),
-      { name: "map_rows", selector: { number: { min: MAP_ROWS.least, max: MAP_ROWS.most, step: 1, mode: "box" } } },
-      interactionsSection()
+      { name: "map_rows", selector: { number: { min: MAP_ROWS.least, max: MAP_ROWS.most, step: 1, mode: "box" } } }
     ];
   }
   /** The defaults are shown in the form but left out of the configuration. */
@@ -1300,6 +1241,205 @@ var lookTip = /* @__PURE__ */ (() => i`
         display: none;
     }
 `)();
+var PROBLEM_ICONS = {
+  /** Nothing has been chosen in the card's settings yet. */
+  setup: "mdi:cog-outline",
+  /** What is chosen doesn't exist, or the card can't draw it. */
+  missing: "mdi:help-circle-outline",
+  /** It exists, but has no data right now. */
+  unavailable: "mdi:cloud-off-outline"
+};
+var IDS_GAP_PX = 6;
+var IDS_EDGE_PX = 8;
+var lookMessage = /* @__PURE__ */ (() => i`
+    .look-message {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--secondary-text-color);
+        --mdc-icon-size: 20px;
+    }
+
+    .look-message > ha-icon {
+        flex: none;
+        display: flex;
+    }
+
+    .look-message-text {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .look-header + .look-message:not(.look-middle) {
+        margin-top: 8px;
+    }
+
+    .look-message.look-middle {
+        flex: 1 1 auto;
+        box-sizing: border-box;
+        justify-content: center;
+        text-align: center;
+    }
+
+    .look-message.look-middle:not(.look-beside) {
+        flex-direction: column;
+        gap: 6px;
+        --mdc-icon-size: 24px;
+    }
+
+    .look-plot > .look-message.look-middle {
+        position: absolute;
+        inset: 0;
+        padding: 0 12px;
+    }
+
+    /* Beside its icon the text has one line, and the button after it stays whole. */
+    .look-message.look-beside .look-message-text {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .look-message.look-beside .look-message-words {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* A 24 px target that leaves the line 18 px high. */
+    .look-ids-button {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        width: 24px;
+        height: 24px;
+        margin: -3px 0;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        vertical-align: middle;
+        line-height: 0;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-ids-button ha-icon {
+        display: flex;
+    }
+
+    .look-ids-button.look-pinned {
+        background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+    }
+
+    .look-ids-button:focus-visible {
+        outline: 2px solid var(--primary-color);
+    }
+
+    @media (hover: hover) {
+        .look-ids-button:hover {
+            background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+        }
+    }
+
+    /* The tooltip's box, in the top layer, where no card clips it. */
+    .look-ids {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        box-sizing: border-box;
+        max-width: calc(100vw - 16px);
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+        background: var(--card-background-color, #fff);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        color: var(--primary-text-color);
+        font-size: 11px;
+        line-height: 15px;
+        text-align: start;
+        overflow-wrap: anywhere;
+        user-select: text;
+    }
+`)();
+var shownIds;
+function hideIds() {
+  shownIds?.togglePopover(false);
+}
+function showIds(button) {
+  const popup = button.nextElementSibling;
+  popup.togglePopover(true);
+  const at = button.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = popup;
+  const left = Math.min(at.left + at.width / 2 - width / 2, window.innerWidth - width - IDS_EDGE_PX);
+  const above = at.top - IDS_GAP_PX - height;
+  popup.style.left = `${Math.max(left, IDS_EDGE_PX)}px`;
+  popup.style.top = `${above >= IDS_EDGE_PX ? above : at.bottom + IDS_GAP_PX}px`;
+  shownIds = popup;
+  window.addEventListener("scroll", hideIds, true);
+}
+function enterIds(event) {
+  const button = event.currentTarget;
+  button.popoverTargetElement = button.nextElementSibling;
+  if (event.pointerType === "mouse" && !button.classList.contains("look-pinned")) showIds(button);
+}
+function leaveIds(event) {
+  const button = event.currentTarget;
+  if (event.pointerType === "mouse" && !button.classList.contains("look-pinned")) {
+    button.nextElementSibling.togglePopover(false);
+  }
+}
+function pinIds(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  const button = event.currentTarget;
+  if (button.classList.toggle("look-pinned")) showIds(button);
+  else button.nextElementSibling.togglePopover(false);
+}
+function closingIds(event) {
+  if (event.newState !== "closed") return;
+  const popup = event.currentTarget;
+  popup.previousElementSibling?.classList.remove("look-pinned");
+  if (shownIds === popup) {
+    shownIds = void 0;
+    window.removeEventListener("scroll", hideIds, true);
+  }
+}
+function idsInfo(ids) {
+  return b2`<button
+            class="look-ids-button"
+            type="button"
+            aria-label=${ids.join(", ")}
+            @pointerenter=${enterIds}
+            @pointerleave=${leaveIds}
+            @click=${pinIds}
+        >
+            <ha-icon icon="mdi:information-outline"></ha-icon>
+        </button>
+        <div class="look-ids" popover="auto" @beforetoggle=${closingIds} @click=${(event) => event.stopPropagation()}>
+            ${ids.map((id) => b2`<div>${id}</div>`)}
+        </div>`;
+}
+function message(classes, icon, text, ids) {
+  return b2`<div class="look-message ${classes}">
+        <ha-icon icon=${icon}></ha-icon>
+        <div class="look-message-text">
+            <span class="look-message-words" title=${classes.includes("look-beside") ? text : A}>${text}</span>
+            ${ids.length ? idsInfo(ids) : A}
+        </div>
+    </div>`;
+}
+function problem(kind, text, { ids = [], beside = false } = {}) {
+  return message(beside ? "look-middle look-beside" : "look-middle", PROBLEM_ICONS[kind], text, ids);
+}
 var DIALOG_MIN_PX = 320;
 var DIALOG_EDGE_PX = 8;
 var lookDialog = /* @__PURE__ */ (() => i`
@@ -1309,6 +1449,8 @@ var lookDialog = /* @__PURE__ */ (() => i`
         margin: 0;
         box-sizing: border-box;
         flex-direction: column;
+        /* The browser's own limit leaves a dialog narrower than its card in a narrow window. */
+        max-width: none;
         max-height: min(70vh, 480px);
         border: 1px solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
         border-radius: var(--ha-card-border-radius, 12px);
@@ -1331,6 +1473,31 @@ var lookDialog = /* @__PURE__ */ (() => i`
         background: rgba(0, 0, 0, 0.2);
     }
 
+    /* A dialog over a whole card dims that card alone. The backdrop stays, clear, as it takes the clicks beside it. */
+    .look-dims {
+        position: relative;
+    }
+
+    .look-dims dialog::backdrop {
+        background: none;
+    }
+
+    .look-dims:has(dialog:modal)::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        border-radius: inherit;
+        background: rgba(0, 0, 0, 0.6);
+        animation: look-dim-in var(--ha-animation-duration-normal, 250ms) ease;
+    }
+
+    @keyframes look-dim-in {
+        from {
+            opacity: 0;
+        }
+    }
+
     @keyframes look-dialog-in {
         from {
             opacity: 0;
@@ -1339,7 +1506,8 @@ var lookDialog = /* @__PURE__ */ (() => i`
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .look-dialog {
+        .look-dialog,
+        .look-dims:has(dialog:modal)::after {
             animation: none;
         }
     }
@@ -1740,6 +1908,7 @@ var styles = [
   lookPlot,
   lookTip,
   lookDialog,
+  lookMessage,
   sideScrollStyles,
   i`
         :host {
@@ -1838,6 +2007,7 @@ var styles = [
         /* ---- The header ---- */
 
         .look-sub {
+            min-height: 16px;
             overflow: hidden;
             white-space: nowrap;
             text-overflow: ellipsis;
@@ -1848,6 +2018,15 @@ var styles = [
             flex: 1 1 auto;
             margin: 0;
             padding: 0;
+        }
+
+        /*
+         * The colour fills the disc, and the icon is in the colour of the map's numbers. The shared tint would leave the
+         * faint steps with 1.2 times the contrast of their own ground.
+         */
+        .look-disc.filled {
+            background: var(--fill);
+            color: var(--on);
         }
 
         .look-sub b {
@@ -2327,6 +2506,10 @@ var styles = [
         .row + .row {
             border-top: 1px solid var(--divider-color);
         }
+        /* A list of one disease is 6 px short of the row's two lines, which the gap over it gives. */
+        .row:only-child {
+            margin-top: -6px;
+        }
         /* The lit area, 4 px past the row's texts and 2 px off the rules. */
         .row::after {
             content: "";
@@ -2404,22 +2587,12 @@ var styles = [
             color: var(--secondary-text-color);
         }
 
-        .row-message,
-        .message {
-            font-size: 13px;
-            line-height: 18px;
-            color: var(--secondary-text-color);
+        /* Why a disease has no figures, with the button for its ID right after the words. */
+        .texts.trouble {
+            flex: 0 1 auto;
         }
-
-        /* In the middle of the whole card, whatever else it shows, whose buttons stay under the pointer. */
-        .message {
-            position: absolute;
-            inset: 0;
-            display: grid;
-            place-content: center;
-            padding: var(--pad);
-            text-align: center;
-            pointer-events: none;
+        .texts.trouble + .look-ids-button {
+            color: var(--secondary-text-color);
         }
 
         /* ---- The whole card over the list ---- */
@@ -2449,7 +2622,7 @@ var styles = [
                 background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
             }
             .tile[role="button"]:hover,
-            .row:hover::after {
+            button.row:hover::after {
                 background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
             }
         }
@@ -2554,10 +2727,6 @@ var ThlCard = class extends i4 {
     this.asked = /* @__PURE__ */ new Set();
     /** What couldn't be fetched, all of it asked for again when the one timer runs out. */
     this.failed = /* @__PURE__ */ new Set();
-    this.gestures = new GestureDetector(
-      () => this.config,
-      (gesture) => this.act(gesture)
-    );
     this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measure());
     /** Over the card, where it stays through scrolls and resizes. */
     this.place = () => {
@@ -2595,7 +2764,7 @@ var ThlCard = class extends i4 {
     const fail = (key, replacements) => {
       throw new Error(translate(browserLanguage(), key, replacements));
     };
-    if (entitiesOf(config ?? {}).length === 0) {
+    if (!validEntity(config?.entity)) {
       fail("invalid_configuration");
     }
     const removed = removedOption(config);
@@ -2626,7 +2795,7 @@ var ThlCard = class extends i4 {
   /** The height follows from the configuration alone, so a sections view's layout tab can change only the width. */
   getGridOptions() {
     const rows = rowsOf(this.config ?? {});
-    return { columns: 12, min_columns: 9, rows, min_rows: rows, max_rows: rows };
+    return { columns: 12, min_columns: 9, max_columns: 12, rows, min_rows: rows, max_rows: rows };
   }
   measure() {
     this.mapScale = (this.renderRoot.querySelector(".map")?.clientHeight ?? 0) / VIEW_HEIGHT;
@@ -2642,8 +2811,8 @@ var ThlCard = class extends i4 {
     super.disconnectedCallback();
     this.resizes?.disconnect();
     this.observed = void 0;
-    this.gestures.dispose();
     this.stopFollowing();
+    this.renderRoot.querySelector("dialog[open]")?.close();
     if (this.retry !== void 0) {
       window.clearTimeout(this.retry);
       this.retry = void 0;
@@ -2673,13 +2842,23 @@ var ThlCard = class extends i4 {
     }
   }
   // ---- What the sensors say ----
+  troubleOf(id) {
+    const entity = this.hass?.states[id];
+    if (!entity) {
+      return "missing";
+    }
+    if (entity.state === "unavailable" || entity.state === "unknown") {
+      return "unavailable";
+    }
+    return Array.isArray(entity.attributes.values) ? void 0 : "wrong";
+  }
   /** A sensor's figures, or nothing when it has none to show. */
   read(id) {
     const entity = this.hass?.states[id];
-    if (!entity || entity.state === "unavailable" || entity.state === "unknown") {
+    if (!entity || this.troubleOf(id)) {
       return void 0;
     }
-    const areas = entity.attributes.values ?? [];
+    const areas = entity.attributes.values;
     const whole = findArea(areas, WHOLE_COUNTRY);
     const week = Number(entity.attributes.last_week ?? NaN);
     return {
@@ -2693,8 +2872,22 @@ var ThlCard = class extends i4 {
       start: Number.isFinite(week) ? startOfWeek(week) : void 0
     };
   }
-  message(id) {
-    return this.hass?.states[id] ? this.text("unavailable") : this.text("entity_not_found", { entity: id });
+  troubleText(trouble, several = false) {
+    return this.text(several && trouble !== "unavailable" ? `${trouble}_several` : trouble);
+  }
+  problem(trouble, ids, beside = false) {
+    const text = this.troubleText(trouble, ids.length > 1);
+    return trouble === "unavailable" ? problem("unavailable", text, { beside }) : problem("missing", text, { ids, beside });
+  }
+  /** Why the card has nothing to show: no sensors, or the same fault in each of them. */
+  nothingToDraw() {
+    const ids = entitiesOf(this.config ?? {});
+    const beside = this.config?.layout === "list" && ids.length < 2 && this.ownHeader() !== A;
+    if (ids.length === 0) {
+      return problem("setup", this.text("no_entity"), { beside });
+    }
+    const [trouble, ...others] = ids.map((id) => this.troubleOf(id));
+    return trouble && others.every((other) => other === trouble) ? this.problem(trouble, ids, beside) : void 0;
   }
   /**
    * The disease, or for a sensor without it, such as one that is unavailable, the sensor's name as Home Assistant
@@ -2704,6 +2897,11 @@ var ThlCard = class extends i4 {
     const disease = entity.attributes.disease_name;
     const name = this.hass?.formatEntityName?.(entity, [{ type: "device" }, { type: "entity" }]) || entity.attributes.friendly_name;
     return disease ?? String(name ?? "").replace(/^THL\s+/, "");
+  }
+  /** The name of a sensor, or nothing for one that doesn't exist. */
+  nameOf(id) {
+    const entity = this.hass?.states[id];
+    return entity ? this.name(entity) : "";
   }
   areaName(area) {
     return area === void 0 || area.area_id === WHOLE_COUNTRY ? this.text("whole_country") : area.name;
@@ -2724,44 +2922,41 @@ var ThlCard = class extends i4 {
   step(area, whole) {
     return stepOf(area, this.colorBy, whole);
   }
+  /** The step of the area chosen. Against itself the whole country is always in the middle, which says nothing. */
+  ownStep({ area, whole }) {
+    return this.colorBy === "level" && area === whole ? void 0 : this.step(area, whole);
+  }
   // ---- Drawing ----
   render() {
     if (!this.hass || !this.config) {
       return A;
     }
-    const classes = `${this.hass.themes?.darkMode ? "dark" : ""} ${this.colorBy}`;
+    const list = this.config.layout === "list";
+    const classes = `${this.hass.themes?.darkMode ? "dark" : ""} ${this.colorBy} ${list ? "look-dims" : ""}`;
+    const trouble = this.nothingToDraw();
     return b2`
             <ha-card class=${classes} style="height: ${heightOf(rowsOf(this.config))}px">
-                <div class="card">${this.config.layout === "list" ? this.list() : this.full()}</div>
+                <div class="card">${trouble ? b2`${this.ownHeader()} ${trouble}` : list ? this.list() : this.full()}</div>
+                ${list ? b2`<dialog class="look-dialog" @close=${this.wholeClosed} @click=${this.wholeClicked}></dialog>` : A}
             </ha-card>
-            ${this.config.layout === "list" ? b2`<dialog class="look-dialog" @close=${this.wholeClosed} @click=${this.wholeClicked}></dialog>` : A}
         `;
   }
-  /**
-   * The header row, with the area and the week under it. A title of only spaces is none, and then they take its place.
-   * Without a title of its own or by default, the area is the title, and isn't said again.
-   */
-  header(byDefault, area, week, right) {
+  /** The header over a problem, with only the icon and the title that the configuration itself has, and a dialog's button. */
+  ownHeader() {
     const { title: own2, icon } = this.config ?? {};
-    const name = area ? this.shortName(area) : "";
-    const title = own2 ? own2.trim() : byDefault ?? name;
-    const whole = [area ? this.areaName(area) : "", week].filter(Boolean).join(" \xB7 ");
-    const under = !own2 && byDefault === void 0 ? week : b2`<b>${name}</b>${week ? ` \xB7 ${week}` : ""}`;
-    return b2`<div class="heading">
-            <div class="look-header">
-                ${icon ? b2`<div class="look-disc"><ha-icon .icon=${icon}></ha-icon></div>` : A}
-                ${title ? b2`<span class="look-title" title=${title === name ? this.areaName(area) : title}>${title}</span>` : b2`<span class="look-title look-sub" title=${whole}>${under}</span>`}
-                ${right}
-            </div>
-            ${title ? b2`<div class="look-sub" title=${whole}>${under}</div>` : A}
-        </div>`;
+    const title = own2?.trim();
+    return icon || title || this.inDialog() ? b2`<div class="look-header">
+                  ${this.disc(void 0)}
+                  <span class="look-title" title=${title || A}>${title}</span>
+                  ${this.closeButton()}
+              </div>` : A;
   }
-  full() {
-    const entities = entitiesOf(this.config ?? {});
-    const id = entities[Math.min(this.shown, entities.length - 1)];
-    const reading = this.read(id);
-    const entity = this.hass?.states[id];
-    const close = this.hasAttribute("in-dialog") ? b2`<button
+  /** Whether this is the whole card in a list's dialog, which then has the dialog's close button in its header. */
+  inDialog() {
+    return this.hasAttribute("in-dialog");
+  }
+  closeButton() {
+    return this.inDialog() ? b2`<button
                   class="close"
                   title=${this.text("close")}
                   aria-label=${this.text("close")}
@@ -2769,23 +2964,57 @@ var ThlCard = class extends i4 {
               >
                   <ha-icon icon="mdi:close"></ha-icon>
               </button>` : A;
+  }
+  /** The icon, in the colour the chosen area has on the map. */
+  disc(reading) {
+    const { icon, icon_color } = this.config ?? {};
+    if (!icon) {
+      return A;
+    }
+    const step = reading && icon_color !== false ? this.ownStep(reading) : void 0;
+    return b2`<div class="look-disc ${step ? `filled ${step}` : ""}"><ha-icon .icon=${icon}></ha-icon></div>`;
+  }
+  /**
+   * The header row, with the area and the week under it. A title of only spaces is none, and then they take its place.
+   * Without a title of its own or by default, the area is the title, and isn't said again.
+   * A missing sensor has none of them, and the line under the title keeps its height, so the buttons stay where they are.
+   */
+  header(byDefault, area, week, disc) {
+    const own2 = this.config?.title;
+    const name = area ? this.shortName(area) : "";
+    const title = own2 ? own2.trim() : byDefault ?? name;
+    const whole = [area ? this.areaName(area) : "", week].filter(Boolean).join(" \xB7 ");
+    const under = !own2 && byDefault === void 0 ? week : b2`<b>${name}</b>${week ? ` \xB7 ${week}` : ""}`;
+    return b2`<div class="heading">
+            <div class="look-header">
+                ${disc}
+                ${title ? b2`<span class="look-title" title=${title === name ? this.areaName(area) : title}>${title}</span>` : b2`<span class="look-title look-sub" title=${whole}>${under}</span>`}
+                ${this.closeButton()}
+            </div>
+            ${title || !own2 ? b2`<div class="look-sub" title=${whole}>${under}</div>` : A}
+        </div>`;
+  }
+  full() {
+    const entities = entitiesOf(this.config ?? {});
+    const id = entities[Math.min(this.shown, entities.length - 1)];
+    const reading = this.read(id);
+    const trouble = this.troubleOf(id);
     return b2`
             ${this.header(
-      reading?.name ?? (entity ? this.name(entity) : id),
+      reading?.name ?? this.nameOf(id),
       reading?.area,
       this.weekText(reading?.start, reading?.week),
-      close
+      this.disc(reading)
     )}
             ${entities.length > 1 ? this.pills(entities) : A}
             ${reading ? b2`${this.tiles(reading)} ${this.mapRoom(reading)}
-                      ${this.config?.show_trend === false ? A : this.trend(reading)}` : b2`<div class="message">${this.message(id)}</div>`}
+                      ${this.config?.show_trend === false ? A : this.trend(reading)}` : trouble && this.problem(trouble, [id])}
         `;
   }
   /** A button for each sensor when there are several, to switch between them. The chosen county stays chosen. */
   pills(entities) {
     return b2`<div class="look-pills look-side-scroll">
             ${entities.map((id, index) => {
-      const entity = this.hass?.states[id];
       const on = index === this.shown;
       return b2`<button
                     class="look-pill ${on ? "on" : ""}"
@@ -2795,7 +3024,7 @@ var ThlCard = class extends i4 {
         this.hovered = void 0;
       }}
                 >
-                    ${entity ? this.name(entity) : id}
+                    ${this.nameOf(id) || this.text("missing")}
                 </button>`;
     })}
         </div>`;
@@ -2818,49 +3047,29 @@ var ThlCard = class extends i4 {
             ${this.tile(this.text("year_ago"), this.levelText(yearAgo, visits), unit, own2)}
         </div>`;
   }
-  /** A figure with its name over it and what it is of under it. A tap goes to its sensor. */
+  /** A figure with its name over it and what it is of under it. A tap opens its sensor. */
   tile(name, value, more, entity) {
     const inside = b2`<span class="tile-name" title=${name}>${name}</span>
             <span class="tile-value">${value}</span>
             <span class="tile-more" title=${more}>${more}</span>`;
-    if (!entity || !isTappable(this.config ?? {})) {
+    if (!entity) {
       return b2`<div class="tile">${inside}</div>`;
     }
+    const open = () => this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: entity }, bubbles: true, composed: true }));
     return b2`<div
             class="tile"
             role="button"
             tabindex="0"
-            @pointerdown=${(event) => {
-      this.tapped = entity;
-      this.gestures.pointerDown(event);
-    }}
-            @pointerup=${() => this.gestures.pointerUp()}
-            @pointercancel=${() => this.gestures.pointerUp()}
-            @pointerleave=${() => this.gestures.pointerUp()}
-            @click=${() => {
-      this.tapped = entity;
-      this.gestures.click();
-    }}
+            @click=${open}
             @keydown=${(event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        this.tapped = entity;
-        this.gestures.click();
+        open();
       }
     }}
         >
             ${inside}
         </div>`;
-  }
-  act(gesture) {
-    const { tap_action, hold_action, double_tap_action } = this.config ?? {};
-    this.dispatchEvent(
-      new CustomEvent("hass-action", {
-        detail: { config: { entity: this.tapped, tap_action, hold_action, double_tap_action }, action: gesture },
-        bubbles: true,
-        composed: true
-      })
-    );
   }
   /** An incidence, or a share with its percent sign. */
   levelText(value, visits) {
@@ -3212,16 +3421,15 @@ var ThlCard = class extends i4 {
       (best, reading) => reading && (reading.start ?? 0) > (best?.start ?? -1) ? reading : best,
       void 0
     );
-    return b2`${this.header(void 0, newest?.area, this.weekText(newest?.start, newest?.week), A)}
+    return b2`${this.header(void 0, newest?.area, this.weekText(newest?.start, newest?.week), this.disc(void 0))}
             <div class="list">${entities.map((id, index) => this.row(id, readings[index], newest))}</div>`;
   }
   row(id, reading, newest) {
-    const entity = this.hass?.states[id];
     if (!reading) {
-      return b2`<div class="row row-message">${entity ? `${this.name(entity)}: ${this.message(id)}` : this.message(id)}</div>`;
+      return this.troubleRow(id);
     }
-    const { area, whole, visits, name } = reading;
-    const step = this.colorBy === "level" && area === whole ? void 0 : this.step(area, whole);
+    const { area, visits, name } = reading;
+    const step = this.ownStep(reading);
     const cases = caseCount(area);
     const more = [
       `${this.text(visits ? "visits" : "cases")} ${cases === void 0 ? "\u2013" : this.number(cases, 0)}`,
@@ -3240,6 +3448,19 @@ var ThlCard = class extends i4 {
                 <span>${visits ? this.text("of_visits") : this.perPeople()}</span>
             </span>
         </button>`;
+  }
+  /** A disease without figures among others that have them: its name, if there is one, and why. */
+  troubleRow(id) {
+    const name = this.nameOf(id);
+    const trouble = this.troubleOf(id) ?? "unavailable";
+    const text = this.troubleText(trouble);
+    return b2`<div class="row">
+            <span class="texts trouble">
+                ${name ? b2`<span class="row-name" title=${name}>${name}</span>` : A}
+                <span class="row-more" title=${text}>${text}</span>
+            </span>
+            ${trouble === "unavailable" ? A : idsInfo([id])}
+        </div>`;
   }
   /** The year's line in small, each disease on a scale of its own. */
   spark(reading) {
@@ -3264,8 +3485,7 @@ var ThlCard = class extends i4 {
     inner.setConfig(config);
     inner.hass = this.hass;
     this.inner = inner;
-    const entity = this.hass?.states[id];
-    dialog.setAttribute("aria-label", entity ? this.name(entity) : id);
+    dialog.setAttribute("aria-label", this.nameOf(id));
     dialog.replaceChildren(inner);
     dialog.showModal();
     this.place();

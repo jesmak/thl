@@ -9,8 +9,6 @@ import type { PropertyValues, TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
 import { ifDefined } from "lit/directives/if-defined.js";
 
-import { GestureDetector, isTappable } from "./actions";
-import type { Gesture } from "./actions";
 import {
     CHANGE_BOUNDS,
     LEVEL_BOUNDS,
@@ -30,12 +28,12 @@ import { CARD_VERSION, WHOLE_COUNTRY } from "./const";
 import { formatDays, formatMonth, formatNumber, languageOf, percentSign } from "./format";
 import type { HassEntity, HomeAssistant } from "./hass";
 import { browserLanguage, translate } from "./localize/localize";
-import { placeDialog } from "./look";
+import { idsInfo, placeDialog, problem } from "./look";
 import { COUNTIES, MAP_GROUP_TRANSFORM, MAP_VIEW_BOX } from "./map/counties";
 import type { CountyShape } from "./map/counties";
 import { CAPITAL_REGION, INSET_COUNTIES, INSET_VIEW_BOX, spotFor } from "./map/labels";
 import { SideScroll } from "./side-scroll";
-import { entitiesOf, heightOf, removedOption, rowsOf, validMapRows } from "./size";
+import { entitiesOf, heightOf, removedOption, rowsOf, validEntity, validMapRows } from "./size";
 import { styles } from "./styles";
 import { TREND_WEEKS, daysAfter, fetchTrends, isoWeek, niceTop, startOfWeek, weeksBefore, withCurrent, yearAgoOf } from "./trend";
 import type { TrendPoint } from "./trend";
@@ -69,6 +67,9 @@ interface Reading {
     week?: number;
     start?: number;
 }
+
+/** Why a sensor has nothing to show: it doesn't exist, it isn't one that carries every area, or it has no figures now. */
+type Trouble = "missing" | "wrong" | "unavailable";
 
 /** A county the pointer or the keyboard is on, and where in the map's room its tooltip points. */
 interface Pointed {
@@ -108,11 +109,6 @@ export class ThlCard extends LitElement {
     private readonly failed = new Set<string>();
     private retry?: number;
     private inner?: ThlCard;
-    private tapped?: string;
-    private readonly gestures = new GestureDetector(
-        () => this.config,
-        (gesture) => this.act(gesture),
-    );
     private readonly resizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.measure());
     private observed?: Element;
 
@@ -134,7 +130,7 @@ export class ThlCard extends LitElement {
         const fail = (key: string, replacements?: Record<string, string>) => {
             throw new Error(translate(browserLanguage(), key, replacements));
         };
-        if (entitiesOf(config ?? {}).length === 0) {
+        if (!validEntity(config?.entity)) {
             fail("invalid_configuration");
         }
         const removed = removedOption(config);
@@ -170,7 +166,7 @@ export class ThlCard extends LitElement {
     /** The height follows from the configuration alone, so a sections view's layout tab can change only the width. */
     public getGridOptions(): Record<string, unknown> {
         const rows = rowsOf(this.config ?? {});
-        return { columns: 12, min_columns: 9, rows, min_rows: rows, max_rows: rows };
+        return { columns: 12, min_columns: 9, max_columns: 12, rows, min_rows: rows, max_rows: rows };
     }
 
     private measure(): void {
@@ -191,8 +187,9 @@ export class ThlCard extends LitElement {
         super.disconnectedCallback();
         this.resizes?.disconnect();
         this.observed = undefined;
-        this.gestures.dispose();
         this.stopFollowing();
+        // Off the page a dialog keeps its open attribute, and would come back open but no longer placed over the card.
+        this.renderRoot.querySelector<HTMLDialogElement>("dialog[open]")?.close();
         if (this.retry !== undefined) {
             window.clearTimeout(this.retry);
             this.retry = undefined;
@@ -234,13 +231,24 @@ export class ThlCard extends LitElement {
 
     // ---- What the sensors say ----
 
+    private troubleOf(id: string): Trouble | undefined {
+        const entity = this.hass?.states[id];
+        if (!entity) {
+            return "missing";
+        }
+        if (entity.state === "unavailable" || entity.state === "unknown") {
+            return "unavailable";
+        }
+        return Array.isArray(entity.attributes.values) ? undefined : "wrong";
+    }
+
     /** A sensor's figures, or nothing when it has none to show. */
     private read(id: string): Reading | undefined {
         const entity = this.hass?.states[id];
-        if (!entity || entity.state === "unavailable" || entity.state === "unknown") {
+        if (!entity || this.troubleOf(id)) {
             return undefined;
         }
-        const areas = (entity.attributes.values as Area[] | undefined) ?? [];
+        const areas = entity.attributes.values as Area[];
         const whole = findArea(areas, WHOLE_COUNTRY);
         const week = Number(entity.attributes.last_week ?? NaN);
         return {
@@ -255,8 +263,25 @@ export class ThlCard extends LitElement {
         };
     }
 
-    private message(id: string): string {
-        return this.hass?.states[id] ? this.text("unavailable") : this.text("entity_not_found", { entity: id });
+    private troubleText(trouble: Trouble, several = false): string {
+        return this.text(several && trouble !== "unavailable" ? `${trouble}_several` : trouble);
+    }
+
+    private problem(trouble: Trouble, ids: string[], beside = false): TemplateResult {
+        const text = this.troubleText(trouble, ids.length > 1);
+        return trouble === "unavailable" ? problem("unavailable", text, { beside }) : problem("missing", text, { ids, beside });
+    }
+
+    /** Why the card has nothing to show: no sensors, or the same fault in each of them. */
+    private nothingToDraw(): TemplateResult | undefined {
+        const ids = entitiesOf(this.config ?? {});
+        // A list of one disease is too low for the icon over the text under a header.
+        const beside = this.config?.layout === "list" && ids.length < 2 && this.ownHeader() !== nothing;
+        if (ids.length === 0) {
+            return problem("setup", this.text("no_entity"), { beside });
+        }
+        const [trouble, ...others] = ids.map((id) => this.troubleOf(id));
+        return trouble && others.every((other) => other === trouble) ? this.problem(trouble, ids, beside) : undefined;
     }
 
     /**
@@ -267,6 +292,12 @@ export class ThlCard extends LitElement {
         const disease = entity.attributes.disease_name as string | undefined;
         const name = this.hass?.formatEntityName?.(entity, [{ type: "device" }, { type: "entity" }]) || entity.attributes.friendly_name;
         return disease ?? String(name ?? "").replace(/^THL\s+/, "");
+    }
+
+    /** The name of a sensor, or nothing for one that doesn't exist. */
+    private nameOf(id: string): string {
+        const entity = this.hass?.states[id];
+        return entity ? this.name(entity) : "";
     }
 
     private areaName(area: Area | undefined): string {
@@ -295,55 +326,48 @@ export class ThlCard extends LitElement {
         return stepOf(area, this.colorBy, whole);
     }
 
+    /** The step of the area chosen. Against itself the whole country is always in the middle, which says nothing. */
+    private ownStep({ area, whole }: Reading): Step | undefined {
+        return this.colorBy === "level" && area === whole ? undefined : this.step(area, whole);
+    }
+
     // ---- Drawing ----
 
     protected render(): TemplateResult | typeof nothing {
         if (!this.hass || !this.config) {
             return nothing;
         }
-        const classes = `${this.hass.themes?.darkMode ? "dark" : ""} ${this.colorBy}`;
+        const list = this.config.layout === "list";
+        const classes = `${this.hass.themes?.darkMode ? "dark" : ""} ${this.colorBy} ${list ? "look-dims" : ""}`;
+        const trouble = this.nothingToDraw();
         return html`
             <ha-card class=${classes} style="height: ${heightOf(rowsOf(this.config))}px">
-                <div class="card">${this.config.layout === "list" ? this.list() : this.full()}</div>
+                <div class="card">${trouble ? html`${this.ownHeader()} ${trouble}` : list ? this.list() : this.full()}</div>
+                ${list ? html`<dialog class="look-dialog" @close=${this.wholeClosed} @click=${this.wholeClicked}></dialog>` : nothing}
             </ha-card>
-            ${
-                this.config.layout === "list"
-                    ? html`<dialog class="look-dialog" @close=${this.wholeClosed} @click=${this.wholeClicked}></dialog>`
-                    : nothing
-            }
         `;
     }
 
-    /**
-     * The header row, with the area and the week under it. A title of only spaces is none, and then they take its place.
-     * Without a title of its own or by default, the area is the title, and isn't said again.
-     */
-    private header(byDefault: string | undefined, area: Area | undefined, week: string, right: unknown): TemplateResult {
+    /** The header over a problem, with only the icon and the title that the configuration itself has, and a dialog's button. */
+    private ownHeader(): TemplateResult | typeof nothing {
         const { title: own, icon } = this.config ?? {};
-        const name = area ? this.shortName(area) : "";
-        const title = own ? own.trim() : (byDefault ?? name);
-        const whole = [area ? this.areaName(area) : "", week].filter(Boolean).join(" · ");
-        const under = !own && byDefault === undefined ? week : html`<b>${name}</b>${week ? ` · ${week}` : ""}`;
-        return html`<div class="heading">
-            <div class="look-header">
-                ${icon ? html`<div class="look-disc"><ha-icon .icon=${icon}></ha-icon></div>` : nothing}
-                ${
-                    title
-                        ? html`<span class="look-title" title=${title === name ? this.areaName(area) : title}>${title}</span>`
-                        : html`<span class="look-title look-sub" title=${whole}>${under}</span>`
-                }
-                ${right}
-            </div>
-            ${title ? html`<div class="look-sub" title=${whole}>${under}</div>` : nothing}
-        </div>`;
+        const title = own?.trim();
+        return icon || title || this.inDialog()
+            ? html`<div class="look-header">
+                  ${this.disc(undefined)}
+                  <span class="look-title" title=${title || nothing}>${title}</span>
+                  ${this.closeButton()}
+              </div>`
+            : nothing;
     }
 
-    private full(): TemplateResult {
-        const entities = entitiesOf(this.config ?? {});
-        const id = entities[Math.min(this.shown, entities.length - 1)];
-        const reading = this.read(id);
-        const entity = this.hass?.states[id];
-        const close = this.hasAttribute("in-dialog")
+    /** Whether this is the whole card in a list's dialog, which then has the dialog's close button in its header. */
+    private inDialog(): boolean {
+        return this.hasAttribute("in-dialog");
+    }
+
+    private closeButton(): TemplateResult | typeof nothing {
+        return this.inDialog()
             ? html`<button
                   class="close"
                   title=${this.text("close")}
@@ -353,19 +377,61 @@ export class ThlCard extends LitElement {
                   <ha-icon icon="mdi:close"></ha-icon>
               </button>`
             : nothing;
+    }
+
+    /** The icon, in the colour the chosen area has on the map. */
+    private disc(reading: Reading | undefined): TemplateResult | typeof nothing {
+        const { icon, icon_color } = this.config ?? {};
+        if (!icon) {
+            return nothing;
+        }
+        const step = reading && icon_color !== false ? this.ownStep(reading) : undefined;
+        return html`<div class="look-disc ${step ? `filled ${step}` : ""}"><ha-icon .icon=${icon}></ha-icon></div>`;
+    }
+
+    /**
+     * The header row, with the area and the week under it. A title of only spaces is none, and then they take its place.
+     * Without a title of its own or by default, the area is the title, and isn't said again.
+     * A missing sensor has none of them, and the line under the title keeps its height, so the buttons stay where they are.
+     */
+    private header(byDefault: string | undefined, area: Area | undefined, week: string, disc: unknown): TemplateResult {
+        const own = this.config?.title;
+        const name = area ? this.shortName(area) : "";
+        const title = own ? own.trim() : (byDefault ?? name);
+        const whole = [area ? this.areaName(area) : "", week].filter(Boolean).join(" · ");
+        const under = !own && byDefault === undefined ? week : html`<b>${name}</b>${week ? ` · ${week}` : ""}`;
+        return html`<div class="heading">
+            <div class="look-header">
+                ${disc}
+                ${
+                    title
+                        ? html`<span class="look-title" title=${title === name ? this.areaName(area) : title}>${title}</span>`
+                        : html`<span class="look-title look-sub" title=${whole}>${under}</span>`
+                }
+                ${this.closeButton()}
+            </div>
+            ${title || !own ? html`<div class="look-sub" title=${whole}>${under}</div>` : nothing}
+        </div>`;
+    }
+
+    private full(): TemplateResult {
+        const entities = entitiesOf(this.config ?? {});
+        const id = entities[Math.min(this.shown, entities.length - 1)];
+        const reading = this.read(id);
+        const trouble = this.troubleOf(id);
         return html`
             ${this.header(
-                reading?.name ?? (entity ? this.name(entity) : id),
+                reading?.name ?? this.nameOf(id),
                 reading?.area,
                 this.weekText(reading?.start, reading?.week),
-                close,
+                this.disc(reading),
             )}
             ${entities.length > 1 ? this.pills(entities) : nothing}
             ${
                 reading
                     ? html`${this.tiles(reading)} ${this.mapRoom(reading)}
                       ${this.config?.show_trend === false ? nothing : this.trend(reading)}`
-                    : html`<div class="message">${this.message(id)}</div>`
+                    : trouble && this.problem(trouble, [id])
             }
         `;
     }
@@ -374,7 +440,6 @@ export class ThlCard extends LitElement {
     private pills(entities: string[]): TemplateResult {
         return html`<div class="look-pills look-side-scroll">
             ${entities.map((id, index) => {
-                const entity = this.hass?.states[id];
                 const on = index === this.shown;
                 return html`<button
                     class="look-pill ${on ? "on" : ""}"
@@ -384,7 +449,7 @@ export class ThlCard extends LitElement {
                         this.hovered = undefined;
                     }}
                 >
-                    ${entity ? this.name(entity) : id}
+                    ${this.nameOf(id) || this.text("missing")}
                 </button>`;
             })}
         </div>`;
@@ -410,50 +475,30 @@ export class ThlCard extends LitElement {
         </div>`;
     }
 
-    /** A figure with its name over it and what it is of under it. A tap goes to its sensor. */
+    /** A figure with its name over it and what it is of under it. A tap opens its sensor. */
     private tile(name: string, value: string | TemplateResult, more: string, entity: string | undefined): TemplateResult {
         const inside = html`<span class="tile-name" title=${name}>${name}</span>
             <span class="tile-value">${value}</span>
             <span class="tile-more" title=${more}>${more}</span>`;
-        if (!entity || !isTappable(this.config ?? {})) {
+        if (!entity) {
             return html`<div class="tile">${inside}</div>`;
         }
+        const open = () =>
+            this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: entity }, bubbles: true, composed: true }));
         return html`<div
             class="tile"
             role="button"
             tabindex="0"
-            @pointerdown=${(event: PointerEvent) => {
-                this.tapped = entity;
-                this.gestures.pointerDown(event);
-            }}
-            @pointerup=${() => this.gestures.pointerUp()}
-            @pointercancel=${() => this.gestures.pointerUp()}
-            @pointerleave=${() => this.gestures.pointerUp()}
-            @click=${() => {
-                this.tapped = entity;
-                this.gestures.click();
-            }}
+            @click=${open}
             @keydown=${(event: KeyboardEvent) => {
                 if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    this.tapped = entity;
-                    this.gestures.click();
+                    open();
                 }
             }}
         >
             ${inside}
         </div>`;
-    }
-
-    private act(gesture: Gesture): void {
-        const { tap_action, hold_action, double_tap_action } = this.config ?? {};
-        this.dispatchEvent(
-            new CustomEvent("hass-action", {
-                detail: { config: { entity: this.tapped, tap_action, hold_action, double_tap_action }, action: gesture },
-                bubbles: true,
-                composed: true,
-            }),
-        );
     }
 
     /** An incidence, or a share with its percent sign. */
@@ -879,18 +924,16 @@ export class ThlCard extends LitElement {
             (best, reading) => (reading && (reading.start ?? 0) > (best?.start ?? -1) ? reading : best),
             undefined,
         );
-        return html`${this.header(undefined, newest?.area, this.weekText(newest?.start, newest?.week), nothing)}
+        return html`${this.header(undefined, newest?.area, this.weekText(newest?.start, newest?.week), this.disc(undefined))}
             <div class="list">${entities.map((id, index) => this.row(id, readings[index], newest))}</div>`;
     }
 
     private row(id: string, reading: Reading | undefined, newest: Reading | undefined): TemplateResult {
-        const entity = this.hass?.states[id];
         if (!reading) {
-            return html`<div class="row row-message">${entity ? `${this.name(entity)}: ${this.message(id)}` : this.message(id)}</div>`;
+            return this.troubleRow(id);
         }
-        const { area, whole, visits, name } = reading;
-        // Against itself the whole country is always in the middle, which says nothing.
-        const step = this.colorBy === "level" && area === whole ? undefined : this.step(area, whole);
+        const { area, visits, name } = reading;
+        const step = this.ownStep(reading);
         const cases = caseCount(area);
         const more = [
             `${this.text(visits ? "visits" : "cases")} ${cases === undefined ? "–" : this.number(cases, 0)}`,
@@ -911,6 +954,20 @@ export class ThlCard extends LitElement {
                 <span>${visits ? this.text("of_visits") : this.perPeople()}</span>
             </span>
         </button>`;
+    }
+
+    /** A disease without figures among others that have them: its name, if there is one, and why. */
+    private troubleRow(id: string): TemplateResult {
+        const name = this.nameOf(id);
+        const trouble = this.troubleOf(id) ?? "unavailable";
+        const text = this.troubleText(trouble);
+        return html`<div class="row">
+            <span class="texts trouble">
+                ${name ? html`<span class="row-name" title=${name}>${name}</span>` : nothing}
+                <span class="row-more" title=${text}>${text}</span>
+            </span>
+            ${trouble === "unavailable" ? nothing : idsInfo([id])}
+        </div>`;
     }
 
     /** The year's line in small, each disease on a scale of its own. */
@@ -940,8 +997,7 @@ export class ThlCard extends LitElement {
         inner.setConfig(config);
         inner.hass = this.hass;
         this.inner = inner;
-        const entity = this.hass?.states[id];
-        dialog.setAttribute("aria-label", entity ? this.name(entity) : id);
+        dialog.setAttribute("aria-label", this.nameOf(id));
         dialog.replaceChildren(inner);
         dialog.showModal();
         this.place();

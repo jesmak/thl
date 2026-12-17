@@ -1,13 +1,13 @@
 /**
- * The card's visual editor, in the order the card is read: the layout, the header, the diseases and the area, what is
- * shown, and what a tap does. Home Assistant provides ha-form and the selectors.
+ * The card's visual editor, in the order the card is read: the layout, the header, the diseases and the area, and
+ * what is shown. Home Assistant provides ha-form and the selectors.
  */
 import { LitElement, html, nothing } from "lit";
 import type { TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
 
 import { WHOLE_COUNTRY } from "./const";
-import { Typing, dropdown, helperOf, interactionsSection, layoutField, shownField, typedOnly } from "./editor-parts";
+import { Typing, dropdown, helperOf, layoutField, shownField, typedOnly } from "./editor-parts";
 import { languageOf } from "./format";
 import type { HassEntity, HomeAssistant } from "./hass";
 import { translate } from "./localize/localize";
@@ -17,7 +17,7 @@ import type { Area, ThlCardConfig } from "./types";
 
 type FormData = Record<string, unknown>;
 
-const DEFAULTS: FormData = { layout: "full", color_by: "level", map_rows: MAP_ROWS.preferred };
+const DEFAULTS: FormData = { layout: "full", icon_color: true, color_by: "level", map_rows: MAP_ROWS.preferred };
 
 /** The fields whose helper says something else in the list. */
 const LIST_HELPERS = ["title", "entity", "default_area"];
@@ -74,6 +74,8 @@ export class ThlCardEditor extends LitElement {
             layoutField(LAYOUTS, text),
             { name: "title", selector: { text: {} } },
             { name: "icon", selector: { icon: {} } },
+            // The list's diseases each have a colour of their own.
+            ...(this.config.icon && this.config.layout !== "list" ? [{ name: "icon_color", selector: { boolean: {} } }] : []),
             {
                 name: "entity",
                 required: true,
@@ -89,7 +91,6 @@ export class ThlCardEditor extends LitElement {
             // The list's rows open the whole card, so the whole card's settings are there in both layouts.
             shownField(PARTS, (part) => text(`editor.${part}`)),
             { name: "map_rows", selector: { number: { min: MAP_ROWS.least, max: MAP_ROWS.most, step: 1, mode: "box" } } },
-            interactionsSection(),
         ];
     }
 

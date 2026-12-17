@@ -33,6 +33,7 @@ Finland.
 2. Open it and choose Install
 3. Restart Home Assistant
 4. Add the integration in Settings › Devices & services, and choose a disease
+5. Refresh your browser to make the THL card usable and visible in the card picker
 
 ### Manual
 
@@ -40,6 +41,7 @@ Finland.
 2. Copy the `custom_components/thl` folder to your Home Assistant installation's `config/custom_components` folder
 3. Restart Home Assistant
 4. Add the integration in Settings › Devices & services, and choose a disease
+5. Refresh your browser to make the THL card usable and visible in the card picker
 
 ## Settings
 
@@ -147,22 +149,20 @@ itself, and the log says which line to add, change or remove.
 
 The card has a visual editor with every option. Add the card from the card picker and choose the disease.
 
-| Name                | Type           | Description                                                                                                                                                     | Default           |
-| ------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `type`              | string         | `custom:thl-card`                                                                                                                                               | required          |
-| `entity`            | string or list | The whole country's sensor of a disease, or of the flu-like illness visits, or a list of them                                                                   | required          |
-| `layout`            | string         | `full` shows one disease with its map, `list` every disease on a row of its own                                                                                 | `full`            |
-| `title`             | string         | The card's title. Left out, it is the name of the disease, or in the list the name of the area. If it is a space, the area and the week take the title's place  |                   |
-| `icon`              | string         | An icon before the title, such as `mdi:virus`                                                                                                                   |                   |
-| `default_area`      | string         | The `area_id` of a county chosen whenever the card loads, such as `pirkanmaan_hyvinvointialue`. In the list, the area whose figures it shows                    | the whole country |
-| `color_by`          | string         | `level` compares each county with the whole country, `change` with its own week before                                                                          | `level`           |
-| `show_key`          | boolean        | The key to the colours beside the map                                                                                                                           | `true`            |
-| `show_inset`        | boolean        | The capital region drawn again larger beside the map                                                                                                            | `true`            |
-| `show_trend`        | boolean        | The trend over a year under the map                                                                                                                             | `true`            |
-| `map_rows`          | number         | The height of the map in a sections view's rows, from 4 to 10                                                                                                   | `5`               |
-| `tap_action`        | action         | What a tap on a figure does, as a [Home Assistant action](https://www.home-assistant.io/dashboards/actions/). By default it opens the sensor the figure is from | `more-info`       |
-| `hold_action`       | action         | The same for a hold                                                                                                                                             |                   |
-| `double_tap_action` | action         | The same for a double tap                                                                                                                                       |                   |
+| Name           | Type           | Description                                                                                                                                                    | Default           |
+| -------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `type`         | string         | `custom:thl-card`                                                                                                                                              | required          |
+| `entity`       | string or list | The whole country's sensor of a disease, or of the flu-like illness visits, or a list of them                                                                  | required          |
+| `layout`       | string         | `full` shows one disease with its map, `list` every disease on a row of its own                                                                                | `full`            |
+| `title`        | string         | The card's title. Left out, it is the name of the disease, or in the list the name of the area. If it is a space, the area and the week take the title's place |                   |
+| `icon`         | string         | An icon before the title, such as `mdi:virus`                                                                                                                  |                   |
+| `icon_color`   | boolean        | Whether the icon takes the colour the chosen county has on the map. The whole country has one only with `color_by: change`. Not used in the list               | `true`            |
+| `default_area` | string         | The `area_id` of a county chosen whenever the card loads, such as `pirkanmaan_hyvinvointialue`. In the list, the area whose figures it shows                   | the whole country |
+| `color_by`     | string         | `level` compares each county with the whole country, `change` with its own week before                                                                         | `level`           |
+| `show_key`     | boolean        | The key to the colours beside the map                                                                                                                          | `true`            |
+| `show_inset`   | boolean        | The capital region drawn again larger beside the map                                                                                                           | `true`            |
+| `show_trend`   | boolean        | The trend over a year under the map                                                                                                                            | `true`            |
+| `map_rows`     | number         | The height of the map in a sections view's rows, from 4 to 10                                                                                                  | `5`               |
 
 ### The figures
 
@@ -171,6 +171,8 @@ Three tiles show the chosen area's figures for the newest week.
 - The incidence per 100 000 people, or for the flu-like illness visits their share of all primary care visits
 - The cases, or the visits, with the change from the week before. A dash means there were none to compare with
 - The incidence or the share in the same week a year ago, when Home Assistant's statistics reach that far
+
+A tap on a tile opens the sensor its figure is from.
 
 The area and the week are under the title. A wellbeing services county's name is shortened there to fit, and the whole
 name is in a tooltip.
