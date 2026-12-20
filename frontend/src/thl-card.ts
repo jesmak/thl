@@ -680,9 +680,18 @@ export class ThlCard extends LitElement {
 
     private pointTo(id: string, x: number, y: number, keyboard: boolean): void {
         const room = this.renderRoot.querySelector(".map-room")?.getBoundingClientRect();
-        if (room) {
-            this.pointed = { id, x: x - room.left, y: y - room.top, keyboard };
+        if (!room) {
+            return;
         }
+        const pointed = { id, x: x - room.left, y: y - room.top, keyboard };
+        const tip = this.renderRoot.querySelector(".map-room > .look-tip");
+        if (tip && this.pointed?.id === id && this.pointed.keyboard === keyboard) {
+            // Within the same county only the tooltip moves, which needs no redraw.
+            Object.assign(this.pointed, pointed);
+            tip.setAttribute("style", this.tipPlace(pointed));
+            return;
+        }
+        this.pointed = pointed;
     }
 
     private leaveCounty(keyboard = false): void {
@@ -696,14 +705,8 @@ export class ThlCard extends LitElement {
         if (!this.pointed) {
             return nothing;
         }
-        const { id, x, y } = this.pointed;
+        const { id } = this.pointed;
         const area = findArea(areas, id);
-        const room = this.renderRoot.querySelector(".map-room");
-        const across = Math.min(Math.max(x / (room?.clientWidth || 1), 0), 1);
-        const above = y > 72;
-        const place =
-            `left: ${x.toFixed(1)}px; transform: translateX(${(-across * 100).toFixed(1)}%); ` +
-            (above ? `bottom: calc(100% - ${(y - 12).toFixed(1)}px)` : `top: ${(y + 18).toFixed(1)}px`);
         const cases = caseCount(area);
         const before = area?.amount_two_weeks_ago;
         const figures =
@@ -714,7 +717,20 @@ export class ThlCard extends LitElement {
                       ${cases === undefined ? "–" : this.number(cases, 0)}${
                           before === undefined ? "" : `, ${this.text("week_before", { value: this.number(before, 0) })}`
                       }`;
-        return html`<div class="look-tip" style=${place} aria-hidden="true"><b>${area?.name ?? id}</b>${figures}</div>`;
+        return html`<div class="look-tip" style=${this.tipPlace(this.pointed)} aria-hidden="true">
+            <b>${area?.name ?? id}</b>${figures}
+        </div>`;
+    }
+
+    /** The tooltip's place: over the pointer, or under it near the top, and shifted along as the pointer crosses the map. */
+    private tipPlace({ x, y }: Pointed): string {
+        const room = this.renderRoot.querySelector(".map-room");
+        const across = Math.min(Math.max(x / (room?.clientWidth || 1), 0), 1);
+        const above = y > 72;
+        return (
+            `left: ${x.toFixed(1)}px; transform: translateX(${(-across * 100).toFixed(1)}%); ` +
+            (above ? `bottom: calc(100% - ${(y - 12).toFixed(1)}px)` : `top: ${(y + 18).toFixed(1)}px`)
+        );
     }
 
     // ---- The trend ----

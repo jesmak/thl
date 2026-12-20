@@ -48,6 +48,7 @@ export class ThlCardEditor extends LitElement {
     @property({ attribute: false }) public hass?: HomeAssistant;
     @state() private config: ThlCardConfig = { type: "custom:thl-card", entity: "" };
     private readonly typing = new Typing(this, () => this.send());
+    private lists?: { registry: HomeAssistant["entities"]; config: ThlCardConfig; sensors: string[]; counties: FormData[] };
 
     public setConfig(config: ThlCardConfig): void {
         this.config = { ...config };
@@ -69,7 +70,7 @@ export class ThlCardEditor extends LitElement {
 
     private schema(hass: HomeAssistant): FormData[] {
         const text = (key: string) => this.text(key);
-        const entities = entitiesOf(this.config);
+        const { sensors, counties } = this.choices(hass);
         return [
             layoutField(LAYOUTS, text),
             { name: "title", selector: { text: {} } },
@@ -79,12 +80,12 @@ export class ThlCardEditor extends LitElement {
             {
                 name: "entity",
                 required: true,
-                selector: { entity: { multiple: true, domain: "sensor", include_entities: cardEntities(hass) } },
+                selector: { entity: { multiple: true, domain: "sensor", include_entities: sensors } },
             },
             {
                 name: "default_area",
                 selector: {
-                    select: { mode: "dropdown", options: countyOptions(hass, entities[0] ?? "", this.text("whole_country")) },
+                    select: { mode: "dropdown", options: counties },
                 },
             },
             dropdown("color_by", COLOR_BY, text),
@@ -92,6 +93,18 @@ export class ThlCardEditor extends LitElement {
             shownField(PARTS, (part) => text(`editor.${part}`)),
             { name: "map_rows", selector: { number: { min: MAP_ROWS.least, max: MAP_ROWS.most, step: 1, mode: "box" } } },
         ];
+    }
+
+    /**
+     * The sensors and counties to choose from, found again only when the configuration or the entity registry changes, as
+     * finding the sensors reads every state in the house.
+     */
+    private choices(hass: HomeAssistant): { sensors: string[]; counties: FormData[] } {
+        if (!this.lists || this.lists.registry !== hass.entities || this.lists.config !== this.config) {
+            const counties = countyOptions(hass, entitiesOf(this.config)[0] ?? "", this.text("whole_country"));
+            this.lists = { registry: hass.entities, config: this.config, sensors: cardEntities(hass), counties };
+        }
+        return this.lists;
     }
 
     /** The defaults are shown in the form but left out of the configuration. */

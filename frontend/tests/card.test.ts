@@ -194,6 +194,19 @@ describe("the full layout", () => {
         expect(await point("mouse")).toBe("Helsingin kaupunkiIlmaantuvuus 6,1 / 100 000Tapaukset 41, viikkoa aiemmin 30");
     });
 
+    it("moves the tooltip within a county without drawing the card again", async () => {
+        const element = await card();
+        const move = async (clientX: number) => {
+            county(element, "helsingin_kaupunki")?.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", clientX }));
+            await element.updateComplete;
+        };
+        await move(10);
+        const drawn = vi.spyOn(element as unknown as { render: () => unknown }, "render");
+        await move(30);
+        expect(drawn).not.toHaveBeenCalled();
+        expect(find(element, ".map-room .look-tip")?.getAttribute("style")).toContain("left: 30.0px");
+    });
+
     it("draws the whole country's line beside a county's only", async () => {
         expect(all(await card(), ".plot .line")).toHaveLength(1);
         const element = await card({ default_area: "lapin_hyvinvointialue" });

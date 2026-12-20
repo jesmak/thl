@@ -8,6 +8,8 @@ export interface HassEntity {
 
 export interface HomeAssistant {
     states: Record<string, HassEntity | undefined>;
+    /** The entity registry, a new object whenever an entity is added, removed or changed there. */
+    entities?: Record<string, unknown>;
     language?: string;
     /** The user's profile settings: `number_format` is "language", "system", "comma_decimal", "decimal_comma", "space_comma", "quote_decimal" or "none". */
     locale?: { language?: string; number_format?: string };

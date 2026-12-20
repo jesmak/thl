@@ -51,8 +51,9 @@ ATTR_LAST_WEEK: Final = "last_week"
 ATTR_VALUES: Final = "values"
 
 UPDATE_INTERVAL: Final = timedelta(minutes=30)
-# The dimensions file is over 100 kB and changes once a week, so every sensor shares one copy of it.
-DIMENSIONS_TTL: Final = timedelta(minutes=30)
+# The dimensions file is over 100 kB and changes once a week, so every sensor shares one copy of it, read again a few
+# times a day. A week THL adds to it shows up at most this much later.
+DIMENSIONS_TTL: Final = timedelta(hours=6)
 # When THL can't be read, the others in the same round are told so at once instead of each waiting for it in turn.
 DIMENSIONS_RETRY: Final = timedelta(minutes=1)
 # THL publishes a week's numbers with a lag, so the newest finished week is often still missing.

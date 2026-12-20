@@ -1003,7 +1003,7 @@ var ThlCardEditor = class extends i4 {
   }
   schema(hass) {
     const text = (key) => this.text(key);
-    const entities = entitiesOf(this.config);
+    const { sensors, counties } = this.choices(hass);
     return [
       layoutField(LAYOUTS, text),
       { name: "title", selector: { text: {} } },
@@ -1013,12 +1013,12 @@ var ThlCardEditor = class extends i4 {
       {
         name: "entity",
         required: true,
-        selector: { entity: { multiple: true, domain: "sensor", include_entities: cardEntities(hass) } }
+        selector: { entity: { multiple: true, domain: "sensor", include_entities: sensors } }
       },
       {
         name: "default_area",
         selector: {
-          select: { mode: "dropdown", options: countyOptions(hass, entities[0] ?? "", this.text("whole_country")) }
+          select: { mode: "dropdown", options: counties }
         }
       },
       dropdown("color_by", COLOR_BY, text),
@@ -1026,6 +1026,17 @@ var ThlCardEditor = class extends i4 {
       shownField(PARTS, (part) => text(`editor.${part}`)),
       { name: "map_rows", selector: { number: { min: MAP_ROWS.least, max: MAP_ROWS.most, step: 1, mode: "box" } } }
     ];
+  }
+  /**
+   * The sensors and counties to choose from, found again only when the configuration or the entity registry changes, as
+   * finding the sensors reads every state in the house.
+   */
+  choices(hass) {
+    if (!this.lists || this.lists.registry !== hass.entities || this.lists.config !== this.config) {
+      const counties = countyOptions(hass, entitiesOf(this.config)[0] ?? "", this.text("whole_country"));
+      this.lists = { registry: hass.entities, config: this.config, sensors: cardEntities(hass), counties };
+    }
+    return this.lists;
   }
   /** The defaults are shown in the form but left out of the configuration. */
   data() {
@@ -3223,9 +3234,17 @@ var ThlCard = class extends i4 {
   }
   pointTo(id, x2, y3, keyboard) {
     const room = this.renderRoot.querySelector(".map-room")?.getBoundingClientRect();
-    if (room) {
-      this.pointed = { id, x: x2 - room.left, y: y3 - room.top, keyboard };
+    if (!room) {
+      return;
     }
+    const pointed = { id, x: x2 - room.left, y: y3 - room.top, keyboard };
+    const tip = this.renderRoot.querySelector(".map-room > .look-tip");
+    if (tip && this.pointed?.id === id && this.pointed.keyboard === keyboard) {
+      Object.assign(this.pointed, pointed);
+      tip.setAttribute("style", this.tipPlace(pointed));
+      return;
+    }
+    this.pointed = pointed;
   }
   leaveCounty(keyboard = false) {
     if (this.pointed && this.pointed.keyboard === keyboard) {
@@ -3237,18 +3256,23 @@ var ThlCard = class extends i4 {
     if (!this.pointed) {
       return A;
     }
-    const { id, x: x2, y: y3 } = this.pointed;
+    const { id } = this.pointed;
     const area = findArea(areas, id);
-    const room = this.renderRoot.querySelector(".map-room");
-    const across = Math.min(Math.max(x2 / (room?.clientWidth || 1), 0), 1);
-    const above = y3 > 72;
-    const place = `left: ${x2.toFixed(1)}px; transform: translateX(${(-across * 100).toFixed(1)}%); ` + (above ? `bottom: calc(100% - ${(y3 - 12).toFixed(1)}px)` : `top: ${(y3 + 18).toFixed(1)}px`);
     const cases = caseCount(area);
     const before = area?.amount_two_weeks_ago;
     const figures = level(area) === void 0 ? b2`<br />${this.text("no_data")}` : b2`<br />${this.text(visits ? "share" : "incidence")} ${this.levelText(level(area), visits)}
                       ${visits ? "" : this.perPeople()}<br />${this.text(visits ? "visits" : "cases")}
                       ${cases === void 0 ? "\u2013" : this.number(cases, 0)}${before === void 0 ? "" : `, ${this.text("week_before", { value: this.number(before, 0) })}`}`;
-    return b2`<div class="look-tip" style=${place} aria-hidden="true"><b>${area?.name ?? id}</b>${figures}</div>`;
+    return b2`<div class="look-tip" style=${this.tipPlace(this.pointed)} aria-hidden="true">
+            <b>${area?.name ?? id}</b>${figures}
+        </div>`;
+  }
+  /** The tooltip's place: over the pointer, or under it near the top, and shifted along as the pointer crosses the map. */
+  tipPlace({ x: x2, y: y3 }) {
+    const room = this.renderRoot.querySelector(".map-room");
+    const across = Math.min(Math.max(x2 / (room?.clientWidth || 1), 0), 1);
+    const above = y3 > 72;
+    return `left: ${x2.toFixed(1)}px; transform: translateX(${(-across * 100).toFixed(1)}%); ` + (above ? `bottom: calc(100% - ${(y3 - 12).toFixed(1)}px)` : `top: ${(y3 + 18).toFixed(1)}px`);
   }
   // ---- The trend ----
   /** What an area's trend is fetched for. The figure is part of it, as THL may correct the week it has published. */
