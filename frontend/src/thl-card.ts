@@ -28,7 +28,7 @@ import { CARD_VERSION, WHOLE_COUNTRY } from "./const";
 import { formatDays, formatMonth, formatNumber, languageOf, percentSign } from "./format";
 import type { HassEntity, HomeAssistant } from "./hass";
 import { browserLanguage, translate } from "./localize/localize";
-import { idsInfo, placeDialog, problem } from "./look";
+import { closeBeside, idsInfo, placeDialog, problem } from "./look";
 import { COUNTIES, MAP_GROUP_TRANSFORM, MAP_VIEW_BOX } from "./map/counties";
 import type { CountyShape } from "./map/counties";
 import { CAPITAL_REGION, INSET_COUNTIES, INSET_VIEW_BOX, spotFor } from "./map/labels";
@@ -343,7 +343,7 @@ export class ThlCard extends LitElement {
         return html`
             <ha-card class=${classes} style="height: ${heightOf(rowsOf(this.config))}px">
                 <div class="card">${trouble ? html`${this.ownHeader()} ${trouble}` : list ? this.list() : this.full()}</div>
-                ${list ? html`<dialog class="look-dialog" @close=${this.wholeClosed} @click=${this.wholeClicked}></dialog>` : nothing}
+                ${list ? html`<dialog class="look-dialog" @close=${this.wholeClosed} @pointerdown=${closeBeside} @click=${closeBeside}></dialog>` : nothing}
             </ha-card>
         `;
     }
@@ -1044,16 +1044,6 @@ export class ThlCard extends LitElement {
         this.stopFollowing();
         this.renderRoot.querySelector(".look-dialog")?.replaceChildren();
         this.inner = undefined;
-    };
-
-    /** A tap on the backdrop, outside the dialog's box, closes it. */
-    private readonly wholeClicked = (event: MouseEvent): void => {
-        const dialog = event.currentTarget as HTMLDialogElement;
-        const box = dialog.getBoundingClientRect();
-        const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
-        if (event.target === dialog && outside) {
-            dialog.close();
-        }
     };
 
     // ---- Texts ----
